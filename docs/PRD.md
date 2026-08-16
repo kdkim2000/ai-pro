@@ -134,7 +134,7 @@ E2E 7단계 파이프라인을 구현한다.
 | IR-001 | CR 접수·이력 연계 | 두드림 (요청관리 시스템) | REST 또는 DB 직접 조회 | PoC는 Mock |
 | IR-002 | 코드베이스 검색 연계 | GitHub Enterprise (X-Platform·Spring 1.0 Java·SpringBoot·C++Builder·Entera·PowerBuilder·.NET·ASP 등 폴리글랏 ~100개 저장소, Git 미사용 시스템 제외) | REST + PAT | PoC는 대표 저장소 표본(6개) Mock |
 | IR-003 | 개발·운영 문서 연계 | Confluence | REST + API Token | PoC는 Mock |
-| IR-004 | 딕셔너리 메타데이터 연계 | Oracle(ExaData 통합 DB, 약 2만 테이블) — **직접 접속 불가, 간접 API/MCP 경유만 가능**. **물리적 FK 미사용**이라 `ALL_CONSTRAINTS` 조회로는 관계를 알 수 없음 | 컬럼 메타데이터는 간접 API 조회, 관계는 명명 규칙+코드 증거로 추론 | PoC는 Mock(도메인 15종+노이즈 9종 표본) |
+| IR-004 | 딕셔너리 메타데이터 연계 | Oracle(ExaData 통합 DB, 약 2만 테이블) — **직접 접속 불가, 별도 프로젝트가 구축할 메타데이터 API/MCP 경유만 가능**(확정, 2026-08-16). **물리적 FK 미사용**이라 `ALL_CONSTRAINTS` 조회로는 관계를 알 수 없음 | 본 과제는 그 API가 반환할 **데이터 스키마 계약**(`docs/DATA-GUIDE.md` §4)만 정의·소비. 관계는 명명 규칙+코드 증거로 추론 | PoC는 Mock(도메인 15종+노이즈 9종 표본) |
 | IR-005 | LLM Provider 인터페이스 | Mock / 사내 AI Pro / OpenAI / Claude | 추상 인터페이스, 교체 가능 | Mock으로 완주 후 실키 주입 |
 | IR-006 | 분석 API | 프론트엔드 | FastAPI REST | CR 접수·분석 실행·상태 조회·HITL 승인/반려 |
 
@@ -163,7 +163,7 @@ E2E 7단계 파이프라인을 구현한다.
 | CO-007 | 과제 범위 한정 | 사전분석 2 Skill(요구사항 구체화·영향도 분석). 전주기 8 Skill 아님 | 최종 제출본 기준 |
 | CO-008 | 단계적 적용 | 1단계 신규 화면 개발 CR → 2단계 기능/DB 변경 확대 → 3단계 목표 검증 | 3개월 |
 | CO-009 | Git 미사용 시스템 제외 | 버전관리 시스템을 쓰지 않는 운영 시스템은 코드베이스 연계(IR-002) 범위에서 제외 | 사용자 지시. `docs/DATA-AI-STRATEGY.md` 검토 4 |
-| CO-010 | Oracle 간접 접근·무FK 전제 | 운영 Oracle(ExaData)은 직접 접속 불가(간접 API/MCP 경유만) + 물리적 FK 미사용. 영향도 분석은 확정 조회가 아닌 증거 기반 확률적 추론이어야 함 | 사용자 지시. `docs/ARCHITECTURE.md` AD-015 |
+| CO-010 | Oracle 간접 접근·무FK 전제·API는 외부 구축 | 운영 Oracle(ExaData)은 직접 접속 불가(별도 프로젝트가 구축할 메타데이터 API/MCP 경유만) + 물리적 FK 미사용. **본 과제는 그 API를 구축하지 않고 반환 스키마 계약만 정의**(`docs/DATA-GUIDE.md` §4). 영향도 분석은 확정 조회가 아닌 증거 기반 확률적 추론이어야 함 | 사용자 확정(2026-08-16). `docs/ARCHITECTURE.md` AD-015 |
 
 ---
 

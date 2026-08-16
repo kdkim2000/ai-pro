@@ -213,43 +213,87 @@ for p in pathlib.Path('data/real/codebase').rglob('*.java'):
 `depends_on`/`referenced_by`(**"문서화된" 관계만** — 물리적 FK가 아니라 어딘가에 드물게
 기록되어 우연히 알려진 관계), `programs`(이 테이블을 사용하는 애플리케이션 프로그램명).
 
-### 전제 — Oracle 메타데이터 API/MCP는 이 과제가 만들지 않는다
+### 전제 — Oracle 메타데이터 API는 별도 프로젝트가 구축한다
 
-"필요한 부분은 API로 개발하여 MCP를 연결"한다는 것은 **운영 전환 시 필요한 선행 조건**
-이지, 본 과제가 그 API를 구축한다는 뜻이 아니라고 가정한다(사용자 확인 필요,
-`docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정" 참조). 아래 절차는 **그 API/MCP가 이미
-존재해 다음 세 가지를 안전하게 반환한다고 가정**하고 작성했다: (a) 컬럼 메타데이터
-조회, (b) 소수의 문서화된 테이블 관계 조회(있다면), (c) 실제 데이터 행 반환은 하지
-않음(보안).
+**사용자 확인 완료(2026-08-16)**: Oracle API는 별도 프로젝트에서 구축하며, **본 과제는
+그 API가 반환해야 할 데이터 스키마를 정의하는 것까지만 담당**한다. 실제 환경에서도
+Oracle에 직접 접속할 수 없다는 것은 확정 사실이다. 즉 아래 "API 계약 명세"는 이 문서의
+부차적 절이 아니라 **이 절 자체가 본 과제가 다른 팀에 인도하는 산출물**이다 — 별도
+프로젝트는 이 계약대로 응답하는 API를 구현하고, 우리 `OracleConnector`의 실 구현체는
+이 계약을 호출하는 얇은 어댑터가 된다.
 
-### 컬럼 정보 (`columns`) — 간접 API 경유로 조회
+### API 계약 명세 (다른 프로젝트가 구현할 대상)
 
-물리적 접속이 없으므로 원시 SQL이 아니라 **API/MCP가 제공하는 형태**로 받는다. API가
-내부적으로 `ALL_TAB_COLUMNS`를 감싸고 있다고 가정한 예시 계약:
+계약은 우리 `OracleConnector` 인터페이스(`src/connectors/base.py`)가 요구하는 세 가지
+작업에 정확히 대응한다. **행 단위 데이터(실제 데이터 값)는 어떤 엔드포인트도 반환하지
+않는다** — 메타데이터(테이블·컬럼 이름과 타입)만 노출한다(보안).
+
+#### ① 컬럼 조회 — `OracleConnector.get_table_columns()`가 소비
 
 ```
 GET /metadata-api/v1/tables/{table_name}/columns
-→ [{"name": "material_id", "type": "VARCHAR2(20)", "nullable": false}, ...]
+
+200 응답:
+[
+  {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+  {"name": "material_name", "type": "VARCHAR2(200)", "nullable": false}
+]
+
+404 응답 (테이블 없음):
+{"error": "TABLE_NOT_FOUND", "message": "..."}
 ```
 
-### 관계(`depends_on`/`referenced_by`) — FK 조회를 하지 않는다
+#### ② 컬럼명 패턴 검색 — `OracleConnector.find_related_by_naming()`이 소비 (★핵심)
 
-**물리적 FK가 없으므로 `ALL_CONSTRAINTS` 조회를 시도하지 않는다** — 사실상 빈 결과가
-나온다. 대신 세 신호를 각각 별도로 확보한다(`ARCHITECTURE.md` AD-015).
+2만 테이블을 전부 내려받아 클라이언트에서 훑는 것은 비현실적이다. **서버 사이드 검색
+엔드포인트가 반드시 필요하다** — 이것이 명명 규칙 신호(`ARCHITECTURE.md` AD-015)의
+유일하게 실용적인 구현 방법이다.
 
-1. **문서화된 관계** (`get_dependencies()`가 반환할 값) — Confluence의 드문 데이터
-   사전·ERD 문서, 사내 위키의 "테이블 관계도" 같은 문서가 있으면 그것을 그대로
-   옮긴다. **대부분 존재하지 않거나 불완전할 것으로 예상**하고, 없으면 빈 배열로 둔다
-   (거짓으로 관계를 만들어내지 않는다).
-2. **명명 규칙 신호** (`find_related_by_naming()`이 계산) — 이것은 API에서 가져오는
-   것이 아니라 위 컬럼 메타데이터를 API로 전부 받아온 뒤 **우리 쪽에서** 컬럼명 패턴
-   매칭으로 계산한다. 2만 테이블의 컬럼 메타데이터 전체를 캐싱해 두고 오프라인으로
-   돌리는 것이 API 호출 횟수를 줄이는 현실적 방법이다.
-3. **코드 사용 증거** — §2(GitHub)에서 색인한 코드베이스에서 테이블명을 검색해 실제
-   JOIN/쿼리 패턴을 확인한다. 세 신호 중 가장 신뢰도가 높다.
+```
+GET /metadata-api/v1/columns/search?pattern={column_name_pattern}
 
-**`programs` 필드**: 신호 ③(코드 사용 증거)의 부산물로 채운다. 완전 자동화가 어려우므로
-표본 검수를 거친다.
+200 응답:
+{
+  "pattern": "equipment_id",
+  "matches": [
+    {"table_name": "EQUIPMENT_MASTER", "column_name": "equipment_id", "type": "VARCHAR2(20)"},
+    {"table_name": "EQUIPMENT_STATUS_LOG", "column_name": "equipment_id", "type": "VARCHAR2(20)"}
+  ]
+}
+```
+
+**대체 방식(② 엔드포인트를 못 만드는 경우)**: 전체 테이블·컬럼 메타데이터를 배치로
+export하는 엔드포인트(`GET /metadata-api/v1/tables/export?since=<timestamp>`)를 제공하고,
+우리 쪽에서 그 스냅샷을 캐싱해 오프라인으로 패턴 매칭한다. 검색 엔드포인트보다 신선도가
+떨어지지만(TTL 캐시, PRD `PR-005`) 구현 부담은 API 쪽이 더 작다 — 어느 쪽을 택할지는
+별도 프로젝트와 협의한다.
+
+#### ③ 문서화된 관계 조회(있으면) — `OracleConnector.get_dependencies()`가 소비
+
+```
+GET /metadata-api/v1/tables/{table_name}/documented-relations
+
+200 응답 (대부분 비어있을 것으로 예상 — 이것이 비정상이 아니라 정상이다):
+{"depends_on": [], "referenced_by": []}
+
+200 응답 (드물게 문서화된 경우):
+{"depends_on": ["PROCESS_MASTER"], "referenced_by": ["WORK_ORDER"]}
+```
+
+이 엔드포인트가 아예 없다면(문서화 자체가 존재하지 않는 시스템이라면) `get_dependencies()`는
+목업과 동일하게 정적으로 알려진 소수 관계만 하드코딩된 참고 자료(Confluence 데이터
+사전 등)에서 읽어와도 무방하다 — API 계약의 필수 항목은 아니다.
+
+#### `programs` 필드는 API 계약에 없다
+
+어떤 테이블을 어떤 프로그램이 쓰는지는 Oracle이 알 수 있는 정보가 아니다. §2(GitHub)
+코드 검색 결과의 부산물로 우리 쪽에서 채운다 — 별도 프로젝트에 요구하지 않는다.
+
+### 목업 ↔ 계약 대응
+
+`data/mock/oracle_schema.json`의 `columns`/`depends_on`/`referenced_by`가 각각 위 계약
+①②③의 목업 응답이다. 실 연동 시에는 이 JSON 파일을 위 세 엔드포인트에 대한 HTTP 호출로
+교체하기만 하면 된다 — `OracleMockConnector` → `OracleApiConnector`로 구현체만 바뀐다.
 
 ### 검증
 

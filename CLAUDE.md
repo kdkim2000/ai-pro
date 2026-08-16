@@ -90,9 +90,11 @@ Oracle은 ExaData 통합 DB(약 2만 테이블)이고 **직접 접속이 불가*
 추론**이어야 한다(`ARCHITECTURE.md` AD-015). `ImpactResult`가 신뢰도·근거유형을 가진
 `ImpactCandidate` 목록으로 재설계된 이유다.
 
-**미확정 가정 2건**(사용자 확인 필요, `docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정"):
-① Confluence MCP가 이 개발 세션에서 지금 연결되어 있는지, ② Oracle 메타데이터 API/MCP
-구축이 본 과제 범위에 포함되는지.
+**사용자 확정(2026-08-16)**: ① Confluence MCP는 이 개발 세션에서 접속 불가 — 대신
+사용자가 제공한 실제 Confluence 예시 페이지를 참고해 MCP 사용을 목업으로 재현할 것.
+② Oracle 메타데이터 API는 별도 프로젝트가 구축 — **본 과제는 그 API가 반환할 데이터
+스키마 계약을 정의하는 것까지가 산출물**이다(`docs/DATA-GUIDE.md` §4). 상세는
+`docs/DATA-AI-STRATEGY.md` "사용자 확정 사항" 절.
 
 ## 기술 선택을 지배하는 제약
 
