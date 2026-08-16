@@ -88,38 +88,84 @@ print(f'{len(crs)}건 검증 통과')
 
 ---
 
-## 2. GitHub Enterprise → `codebase/`
+## 2. GitHub Enterprise → `codebase/repo-*/`
+
+> **2026-08-16 재작성**: 실제 운영 코드베이스는 **Python이 아니다.** X-Platform UI +
+> Spring 1.0 Java + Oracle이 주력이고, SpringBoot·C++ Builder·Entera·PowerBuilder·
+> .NET·classic ASP가 섞인 폴리글랏 저장소가 **Git 사용 시스템만 약 100개**다(Git 미사용
+> 시스템은 PRD `CO-009`로 범위 제외). `docs/DATA-AI-STRATEGY.md` 검토 4·6 참조.
 
 ### 대상 구조
 
-`data/mock/codebase/` 아래 디렉터리 구조 그대로인 `.py` 파일 트리. 별도 메타데이터 파일은
-없다 — 파일 경로 자체가 `doc_id`(P2 청킹의 출처 정보)로 쓰인다.
+`data/mock/codebase/<repo-이름>/` — 최상위 디렉터리명이 곧 저장소명이다. 파일 확장자로
+언어를 구분한다(`.java`=Java, `.cs`=C#/.NET, `.cpp`/`.h`=C++Builder, `.asp`=classic ASP,
+`.txt`=PowerBuilder 텍스트 export 등). 파일 경로 자체가 `doc_id`(P2 청킹의 출처 정보)로
+쓰인다.
 
-### 수집 절차
+### 저장소 표본 추출 절차 (전수화 대신 대표 표본, `ARCHITECTURE.md` AD-016)
 
-1. 대상 저장소를 선정한다. 전체 저장소를 내려받지 않고 **분석 대상 경로만 선별**한다
-   (사내 정책상 전체 클론이 제한될 수 있고, T2-1 가이드가 지적한 "120개 저장소 전체
-   선인덱싱은 비현실적" 문제와 동일한 이유).
-2. `git archive --format=tar HEAD -- <대상 경로>` 또는 GitHub API
-   `GET /repos/{owner}/{repo}/contents/{path}` 재귀 호출로 파일을 export한다.
-3. 원본 디렉터리 구조를 유지한 채 `data/real/codebase/`에 복사한다.
-4. 파일 내 주석에 포함된 접속 정보·API 키 등 민감정보를 마스킹한다(SR-001).
-5. 인코딩은 UTF-8로 통일한다.
+100개 전체를 색인하는 것은 비현실적이다. 대신:
+
+1. **언어 스택별로 최소 1개 대표 저장소를 선정**한다 — 목업은 6개(Java 레거시 코어,
+   SpringBoot API, PowerBuilder 클라이언트, C++ Builder 데스크톱, classic ASP, .NET
+   유틸리티)로 각 스택을 대표하게 했다.
+2. **실 색인 확대 우선순위는 CR 발생 빈도 순**으로 정한다 — 과제계획서의 "빈발 유형
+   CR부터 적용" 원칙을 저장소 선정에도 동일하게 적용한다. 즉 어떤 저장소를 다음으로
+   색인할지는 `cr_resolutions.json`(§5)의 `commit_refs`가 가리키는 저장소 빈도로 결정한다.
+3. 각 저장소에서 **분석 대상 경로만 선별**해 내려받는다. `git archive --format=tar HEAD
+   -- <대상 경로>` 또는 GitHub API `GET /repos/{owner}/{repo}/contents/{path}` 재귀 호출.
+4. PowerBuilder(`.pbl`)·C++Builder(`.dfm` 포함)처럼 바이너리/IDE 전용 포맷은 **각 IDE의
+   "Export Source"류 기능으로 텍스트화**한 뒤 가져온다 — Git으로 관리되는 텍스트본이
+   없으면 이 절차가 선행되어야 한다.
+5. 원본 디렉터리 구조(저장소별 최상위 폴더 유지)를 그대로 `data/real/codebase/`에 복사한다.
+6. 파일 내 주석에 포함된 접속 정보·API 키 등 민감정보를 마스킹한다(SR-001).
+7. 인코딩은 UTF-8로 통일한다.
+
+### 언어별 청킹 가능 여부 (수집 시 함께 기록해 둘 것)
+
+| 언어 | AST 파서 | 처리 방식 |
+|---|---|---|
+| Java | `javalang`/`tree-sitter-java` (가능) | AST 기반 함수·클래스 단위 (AD-014) |
+| Python(우리 자신의 `src/`) | 표준 `ast` 모듈 | AST 기반 |
+| C#(.NET), C++(Builder) | `tree-sitter-c-sharp`/`tree-sitter-cpp` (가능하나 우선순위 낮음) | 1차는 구조적 fallback |
+| PowerBuilder, Entera, classic ASP | 공개 파서 없음 | 구조적 fallback(함수/프로시저 키워드 정규식 또는 고정 크기) |
 
 ### 검증
 
 ```bash
 python -c "
-import ast, pathlib
-for p in pathlib.Path('data/real/codebase').rglob('*.py'):
-    ast.parse(p.read_text(encoding='utf-8'))
-print('전체 파일 파싱 성공')
+import pathlib
+files = list(pathlib.Path('data/real/codebase').rglob('*'))
+files = [f for f in files if f.is_file()]
+repos = {f.relative_to('data/real/codebase').parts[0] for f in files}
+print(f'{len(files)}개 파일, {len(repos)}개 저장소 확인')
+"
+```
+
+Java 파일만 별도로 AST 파싱 가능 여부를 확인한다(설치된 파서가 있는 경우):
+
+```bash
+python -c "
+import pathlib
+# javalang 등 설치된 파서로 교체
+for p in pathlib.Path('data/real/codebase').rglob('*.java'):
+    print(p, len(p.read_text(encoding='utf-8')), 'bytes')
 "
 ```
 
 ---
 
 ## 3. Confluence → `confluence/*.md`
+
+> 실제 Confluence는 운영 매뉴얼 포함 약 1000페이지다. 전체를 미리 색인하는 것은
+> 비현실적이며(§ 대상 구조 이하 참조), 두 가지 수집 방식이 있다: **(a) REST API로
+> 일괄 export**(아래 절차) 또는 **(b) Confluence MCP로 필요할 때마다 온디맨드 조회**.
+> 후자가 가용하면(사용자 환경에 Confluence MCP가 이미 연결되어 있음) 사전 일괄
+> 색인 없이 검색 시점에 실시간 조회하는 구조로 전환할 수 있다 — 이 경우 P2의 사전
+> 색인 대상에서 Confluence를 빼고 P3/P5가 MCP를 직접 호출하도록 설계가 바뀐다. **이
+> 개발 세션 자체에서 Confluence MCP를 지금 쓸 수 있는지는 확인되지 않았다**
+> (`docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정" 참조, CO-005가 유지된다고 가정하고
+> 아래는 목업/일괄 export 절차로 작성했다).
 
 ### 대상 구조
 
@@ -153,53 +199,56 @@ print('전체 파일 파싱 성공')
 
 ---
 
-## 4. Oracle 19c 딕셔너리 → `oracle_schema.json`
+## 4. Oracle 메타데이터 → `oracle_schema.json`
+
+> **2026-08-16 전면 재작성**: 운영 Oracle은 ExaData 통합 DB(약 2만 테이블)이며
+> **직접 접속이 금지**되어 있다(간접 API/MCP 경유만 가능, PRD `CO-010`). 그리고
+> 결정적으로 **물리적 FK를 쓰지 않는다** — 아래 §4(구 버전)에 있던 `ALL_CONSTRAINTS`
+> 조회 절차는 실 환경에서 사실상 빈 결과를 반환한다. `docs/DATA-AI-STRATEGY.md`
+> 검토 5·`docs/ARCHITECTURE.md` AD-015를 반영해 절차를 다시 썼다.
 
 ### 대상 스키마
 
 `data/mock/oracle_schema.json`의 `tables.<TABLE_NAME>` 구조: `columns`(컬럼 목록),
-`depends_on`(이 테이블이 참조하는 테이블), `referenced_by`(이 테이블을 참조하는 테이블),
-`programs`(이 테이블을 사용하는 애플리케이션 프로그램명).
+`depends_on`/`referenced_by`(**"문서화된" 관계만** — 물리적 FK가 아니라 어딘가에 드물게
+기록되어 우연히 알려진 관계), `programs`(이 테이블을 사용하는 애플리케이션 프로그램명).
 
-### 수집 절차 (SQL은 Oracle 표준 딕셔너리 뷰이므로 신뢰 가능 — `owner`만 실제 값으로 교체)
+### 전제 — Oracle 메타데이터 API/MCP는 이 과제가 만들지 않는다
 
-**컬럼 정보** (`columns`):
+"필요한 부분은 API로 개발하여 MCP를 연결"한다는 것은 **운영 전환 시 필요한 선행 조건**
+이지, 본 과제가 그 API를 구축한다는 뜻이 아니라고 가정한다(사용자 확인 필요,
+`docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정" 참조). 아래 절차는 **그 API/MCP가 이미
+존재해 다음 세 가지를 안전하게 반환한다고 가정**하고 작성했다: (a) 컬럼 메타데이터
+조회, (b) 소수의 문서화된 테이블 관계 조회(있다면), (c) 실제 데이터 행 반환은 하지
+않음(보안).
 
-```sql
-SELECT table_name, column_name, data_type, nullable
-FROM ALL_TAB_COLUMNS
-WHERE owner = :schema_owner
-ORDER BY table_name, column_id;
+### 컬럼 정보 (`columns`) — 간접 API 경유로 조회
+
+물리적 접속이 없으므로 원시 SQL이 아니라 **API/MCP가 제공하는 형태**로 받는다. API가
+내부적으로 `ALL_TAB_COLUMNS`를 감싸고 있다고 가정한 예시 계약:
+
+```
+GET /metadata-api/v1/tables/{table_name}/columns
+→ [{"name": "material_id", "type": "VARCHAR2(20)", "nullable": false}, ...]
 ```
 
-**FK 의존 관계** (`depends_on` / `referenced_by`) — FK는 `ALL_DEPENDENCIES`가 아니라
-`ALL_CONSTRAINTS` + `ALL_CONS_COLUMNS` 조합으로 조회한다:
+### 관계(`depends_on`/`referenced_by`) — FK 조회를 하지 않는다
 
-```sql
-SELECT a.table_name AS child_table, c_pk.table_name AS parent_table
-FROM all_constraints a
-JOIN all_constraints c_pk
-  ON a.r_constraint_name = c_pk.constraint_name
- AND a.r_owner = c_pk.owner
-WHERE a.constraint_type = 'R'
-  AND a.owner = :schema_owner;
-```
+**물리적 FK가 없으므로 `ALL_CONSTRAINTS` 조회를 시도하지 않는다** — 사실상 빈 결과가
+나온다. 대신 세 신호를 각각 별도로 확보한다(`ARCHITECTURE.md` AD-015).
 
-이 쿼리 결과에서 `child_table`의 `depends_on`에 `parent_table`을 추가하고, `parent_table`의
-`referenced_by`에 `child_table`을 추가한다(양방향을 함께 채운다 — 목업 JSON도 이 규칙을
-따른다).
+1. **문서화된 관계** (`get_dependencies()`가 반환할 값) — Confluence의 드문 데이터
+   사전·ERD 문서, 사내 위키의 "테이블 관계도" 같은 문서가 있으면 그것을 그대로
+   옮긴다. **대부분 존재하지 않거나 불완전할 것으로 예상**하고, 없으면 빈 배열로 둔다
+   (거짓으로 관계를 만들어내지 않는다).
+2. **명명 규칙 신호** (`find_related_by_naming()`이 계산) — 이것은 API에서 가져오는
+   것이 아니라 위 컬럼 메타데이터를 API로 전부 받아온 뒤 **우리 쪽에서** 컬럼명 패턴
+   매칭으로 계산한다. 2만 테이블의 컬럼 메타데이터 전체를 캐싱해 두고 오프라인으로
+   돌리는 것이 API 호출 횟수를 줄이는 현실적 방법이다.
+3. **코드 사용 증거** — §2(GitHub)에서 색인한 코드베이스에서 테이블명을 검색해 실제
+   JOIN/쿼리 패턴을 확인한다. 세 신호 중 가장 신뢰도가 높다.
 
-**프로시저·뷰 의존성**(참고, 본 과제 범위에서는 테이블 간 FK만 사용):
-
-```sql
-SELECT referenced_name, name, type
-FROM ALL_DEPENDENCIES
-WHERE owner = :schema_owner AND referenced_type = 'TABLE';
-```
-
-**`programs` 필드**: Oracle 딕셔너리에는 없는 애플리케이션 계층 지식이다. GitHub 커넥터로
-테이블명을 코드베이스에서 검색해 어떤 프로그램이 사용하는지 수작업 또는 휴리스틱으로
-채운다(목업에서 `MaterialService` 등을 채운 방식과 동일). 완전 자동화가 어려우므로
+**`programs` 필드**: 신호 ③(코드 사용 증거)의 부산물로 채운다. 완전 자동화가 어려우므로
 표본 검수를 거친다.
 
 ### 검증
@@ -210,7 +259,10 @@ import json
 schema = json.load(open('data/real/oracle_schema.json', encoding='utf-8'))
 for name, table in schema['tables'].items():
     assert 'columns' in table and 'depends_on' in table and 'referenced_by' in table
-print(f\"{len(schema['tables'])}개 테이블 검증 통과\")
+documented_count = sum(1 for t in schema['tables'].values() if t['depends_on'] or t['referenced_by'])
+print(f\"{len(schema['tables'])}개 테이블, 그중 문서화된 관계가 있는 테이블 {documented_count}개\")
+# 실 환경에서는 documented_count가 전체 대비 매우 낮은 비율일 것으로 예상된다 —
+# 그것이 비정상이 아니라 정상이다(검토 5).
 "
 ```
 
@@ -265,11 +317,15 @@ print(f'{len(resolutions)}건 검증 통과')
 
 ## 실데이터 적용 체크리스트
 
-- [ ] 4개 소스 모두 `data/real/`에 목업과 동일한 파일명·구조로 저장했다
+- [ ] 4개 소스 모두 `data/real/`에 목업과 동일한 파일명·구조로 저장했다 (GitHub는
+      저장소별 하위 폴더 구조, Oracle은 문서화된 관계가 희소할 수 있음을 감안)
+- [ ] 저장소는 전체 ~100개가 아니라 언어 스택별 대표 + CR 빈도 상위 표본을 우선 확보했다
 - [ ] `cr_resolutions.json`(Ground Truth)을 완료된 CR 표본에 대해 확보했다
 - [ ] 각 소스의 "검증" 절차를 통과했다 (Pydantic/AST/JSON 스키마 오류 0건)
 - [ ] 민감정보(요청자 개인정보·접속 토큰·API 키)를 마스킹했다
 - [ ] `cr_type` 파생 규칙(두드림에 원본 필드가 없는 경우)의 라벨링 결과를 표본 검수했다
+- [ ] Oracle 메타데이터 API/MCP가 실제로 존재하고 컬럼 조회에 응답하는지 확인했다
+      (본 과제는 이 API를 만들지 않는다는 전제 — 사용자 확인 필요)
 - [ ] Mock 커넥터의 데이터 경로를 `data/mock/` → `data/real/`로 전환했다 (커넥터 로직
       자체는 변경하지 않았다 — 변경이 필요했다면 그것은 이 가이드의 스키마 불일치를 의미한다)
 - [ ] 전환 후 `pytest`가 여전히 통과한다 (목업 테스트는 `data/mock/`을 계속 참조하므로
@@ -277,8 +333,8 @@ print(f'{len(resolutions)}건 검증 통과')
 
 ## 참고 문서
 
-- `docs/PRD.md` — DR-004(목업 데이터셋)·DR-007(Ground Truth 연계)·CO-005(목업 기반 PoC)·QR-006(커넥터 이식성)
-- `docs/ARCHITECTURE.md` — AD-006(벡터 스토어)·AD-012(청킹 전략, Confluence 헤딩 결함)·AD-013(Ground Truth·의도적으로 불완전한 목업)
-- `docs/DATA-AI-STRATEGY.md` — 이 가이드가 다루는 데이터 구조가 왜 그것만으로는 부족한지에 대한 근본 분석
+- `docs/PRD.md` — DR-004(목업 데이터셋)·DR-007(Ground Truth 연계)·CO-005(목업 기반 PoC)·CO-009(Git 미사용 제외)·CO-010(Oracle 간접 접근·무FK)·QR-006(커넥터 이식성)
+- `docs/ARCHITECTURE.md` — AD-006(벡터 스토어)·AD-012(청킹 전략, Confluence 헤딩 결함)·AD-013(Ground Truth·의도적으로 불완전한 목업)·AD-014(다중 언어 청킹)·AD-015(무FK 증거 기반 영향도 탐지)·AD-016(표본 추출 전략)
+- `docs/DATA-AI-STRATEGY.md` — 이 가이드가 다루는 데이터 구조가 왜 그것만으로는 부족한지에 대한 근본 분석 (1차: Ground Truth 부재, 목업 과잉정합성 / 2차: 폴리글랏 규모·무FK 현실 반영)
 - `src/connectors/base.py` — 이 문서가 채우는 데이터를 실제로 소비하는 인터페이스
 - `CLAUDE.md` — 상류 저장소의 "임의 필드 추정" 실수 사례

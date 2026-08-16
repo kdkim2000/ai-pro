@@ -64,18 +64,35 @@ class TestDoodreamMockConnector:
 
 
 class TestGitHubMockConnector:
+    """운영 코드베이스는 Java·PowerBuilder·C++Builder·.NET·ASP가 섞인 폴리글랏 저장소
+    ~100개다(docs/DATA-AI-STRATEGY.md 검토 4·6). 여기서는 언어 스택별 대표 저장소
+    6개를 표본으로 색인한다."""
+
     def setup_method(self):
         self.conn = GitHubMockConnector()
 
     def test_search_code_finds_known_table_reference(self):
         hits = self.conn.search_code("MATERIAL_STOCK")
         assert len(hits) > 0
-        assert any("material" in h["file_path"] for h in hits)
+        assert any("material" in h["file_path"].lower() for h in hits)
 
-    def test_list_files_returns_python_sources(self):
+    def test_list_files_spans_multiple_language_extensions(self):
         files = self.conn.list_files()
-        assert len(files) >= 5
-        assert all(f.endswith(".py") for f in files)
+        assert len(files) >= 8
+        extensions = {f.rsplit(".", 1)[-1] for f in files}
+        # Java(레거시 코어+API 게이트웨이), C#(.NET), C++(Builder), asp(classic ASP), txt(PowerBuilder)
+        assert {"java", "cs", "cpp", "asp", "txt"}.issubset(extensions)
+
+    def test_list_repos_returns_representative_sample_not_all_100(self):
+        """docs/ARCHITECTURE.md AD-016: 실제 ~100개 저장소 중 언어 스택별 대표 표본만 색인한다."""
+        repos = self.conn.list_repos()
+        assert len(repos) == 6
+        assert "repo-legacy-core" in repos  # Java Spring 1.0
+        assert "repo-api-gateway" in repos  # SpringBoot
+        assert "repo-client-pb" in repos  # PowerBuilder
+        assert "repo-desktop-cpp" in repos  # C++ Builder
+        assert "repo-intranet-asp" in repos  # classic ASP
+        assert "repo-util-dotnet" in repos  # .NET
 
     def test_read_file_returns_content(self):
         files = self.conn.list_files()
@@ -83,11 +100,21 @@ class TestGitHubMockConnector:
         assert len(content) > 0
 
     def test_hidden_dependency_is_discoverable_via_code_search(self):
-        """docs/DATA-AI-STRATEGY.md 검토 2: Oracle 딕셔너리로는 안 보이는 EQUIPMENT_AUDIT_LOG
-        의존성이, 코드 검색으로는 실제로 발견된다는 것을 고정한다."""
+        """docs/DATA-AI-STRATEGY.md 검토 2·5: Oracle 딕셔너리로는 안 보이는
+        EQUIPMENT_AUDIT_LOG 의존성이, 코드 검색으로는 실제로 발견된다는 것을 고정한다.
+        이 픽스처는 C++ Builder(repo-desktop-cpp)에 있다 — 특정 언어의 우연이 아니라
+        언어 무관하게 재현되는 성질임을 보이기 위함이다."""
         hits = self.conn.search_code("EQUIPMENT_AUDIT_LOG")
         assert len(hits) > 0
-        assert any("equipment" in h["file_path"] for h in hits)
+        assert any(h["repo"] == "repo-desktop-cpp" for h in hits)
+
+    def test_undocumented_relationship_is_confirmed_by_code_usage(self):
+        """PURCHASE_ORDER·WAREHOUSE_MASTER는 Oracle 딕셔너리에 문서화되어 있지 않지만
+        (test_oracle 쪽 참조), 코드에는 실제 사용 증거가 있다 — 3신호 중 '코드 사용
+        증거'가 채워지는 사례."""
+        hits = self.conn.search_code("WAREHOUSE_MASTER")
+        assert len(hits) > 0
+        assert any(h["repo"] == "repo-legacy-core" for h in hits)
 
 
 class TestConfluenceMockConnector:
@@ -131,6 +158,44 @@ class TestOracleMockConnector:
 
         audit_log_deps = self.conn.get_dependencies("EQUIPMENT_AUDIT_LOG")
         assert audit_log_deps == {"depends_on": [], "referenced_by": [], "programs": []}
+
+    def test_find_related_by_naming_narrow_pattern_is_precise(self):
+        """docs/DATA-AI-STRATEGY.md 검토 5: 구체적인 명명 패턴(equipment_id)은 노이즈
+        없이 정확히 관련 테이블만 찾는다."""
+        matches = self.conn.find_related_by_naming("equipment_id")
+        assert set(matches) == {
+            "EQUIPMENT_MASTER",
+            "EQUIPMENT_STATUS_LOG",
+            "EQUIPMENT_MAINTENANCE",
+            "EQUIPMENT_AUDIT_LOG",
+        }
+        assert "HR_ATTENDANCE_LOG" not in matches  # employee_id는 다른 패턴이므로 정확히 제외됨
+
+    def test_find_related_by_naming_generic_pattern_is_noisy(self):
+        """범용 컬럼명(status)은 재현율은 높지만 무관한 테이블도 함께 걸린다 — 명명
+        규칙 단독으로는 정밀도가 낮다는 것을 고정한다."""
+        matches = self.conn.find_related_by_naming("status")
+        assert "EQUIPMENT_STATUS_LOG" in matches  # 진짜 정답
+        assert "HR_ATTENDANCE_LOG" in matches  # 노이즈(거짓양성)
+        assert "FINANCE_INVOICE" in matches  # 노이즈(거짓양성)
+        assert len(matches) >= 5
+
+    def test_find_related_by_naming_discovers_undocumented_relationship(self):
+        """PURCHASE_ORDER·WAREHOUSE_MASTER는 get_dependencies()의 '문서화된' 관계에는
+        없지만, 명명 규칙 검색으로는 발견된다 — 20,000테이블 규모에서 문서화가 불완전
+        하다는 것의 축소판(docs/DATA-AI-STRATEGY.md 검토 5)."""
+        documented = self.conn.get_dependencies("MATERIAL_MASTER")["referenced_by"]
+        assert "PURCHASE_ORDER" not in documented
+
+        naming_matches = self.conn.find_related_by_naming("material_id")
+        assert "PURCHASE_ORDER" in naming_matches
+        assert "MATERIAL_STOCK" in naming_matches  # 문서화도 되어 있고 명명으로도 찾아지는 경우
+
+    def test_get_dependencies_stays_documented_only_scope(self):
+        """get_dependencies()는 여전히 소수 도메인 테이블에 대해서만 '문서화된' 관계를
+        반환한다 — 노이즈 테이블(HR/재무)까지 다루지 않는다."""
+        deps = self.conn.get_dependencies("HR_EMPLOYEE")
+        assert deps["referenced_by"] == ["HR_ATTENDANCE_LOG"]
 
 
 class TestConnectorFactory:

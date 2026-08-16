@@ -113,3 +113,64 @@ CREATE TABLE DRAWING_MASTER (
     revision_no    NUMBER DEFAULT 1,             -- CR-2609-007
     revision_date  DATE                          -- CR-2609-007
 );
+
+-- ============================================================
+-- 2차 검토(docs/DATA-AI-STRATEGY.md 검토 5·6) 반영: 무관 도메인 노이즈 테이블 +
+-- "문서화되지 않았지만 실제로는 관계있는" 테이블. 실 운영 Oracle은 이런 테이블이
+-- 물리적 FK 없이 약 2만 개 섞여 있다 — 아래는 그 성질을 24개 규모로 축소 재현한 것.
+-- 이 구간의 테이블은 전부 FK를 선언하지 않는다(실제 관행과 동일하게, 위 도메인
+-- 테이블들만 예외적으로 FK를 넣어둔 것이며 실 운영에는 위 도메인 테이블들도 FK가 없다).
+-- ============================================================
+
+CREATE TABLE HR_EMPLOYEE (
+    employee_id  VARCHAR2(20) PRIMARY KEY,
+    name         VARCHAR2(50) NOT NULL,
+    dept_code    VARCHAR2(10)
+);
+
+CREATE TABLE HR_ATTENDANCE_LOG (
+    -- ⚠️ status·logged_at 컬럼명이 EQUIPMENT_STATUS_LOG와 우연히 같다 (거짓양성 유발용)
+    employee_id  VARCHAR2(20) NOT NULL,
+    status       VARCHAR2(10),
+    logged_at    DATE DEFAULT SYSDATE
+);
+
+CREATE TABLE FINANCE_INVOICE (
+    invoice_id   VARCHAR2(20) PRIMARY KEY,
+    customer_id  VARCHAR2(20) NOT NULL,
+    amount       NUMBER NOT NULL,
+    status       VARCHAR2(10)
+);
+
+CREATE TABLE VENDOR_MASTER (
+    vendor_id    VARCHAR2(20) PRIMARY KEY,
+    vendor_name  VARCHAR2(100) NOT NULL
+);
+
+CREATE TABLE CONTRACT_MASTER (
+    contract_id  VARCHAR2(20) PRIMARY KEY,
+    vendor_id    VARCHAR2(20) NOT NULL
+);
+
+CREATE TABLE PURCHASE_ORDER (
+    -- ⚠️ material_id로 MATERIAL_MASTER와 실제 연관되지만 FK 미선언 (진짜 관계, 미문서화)
+    po_id        VARCHAR2(20) PRIMARY KEY,
+    vendor_id    VARCHAR2(20) NOT NULL,
+    material_id  VARCHAR2(20) NOT NULL,
+    quantity     NUMBER NOT NULL
+);
+
+CREATE TABLE WAREHOUSE_MASTER (
+    -- ⚠️ warehouse_code로 MATERIAL_STOCK과 실제 연관되지만 FK 미선언 (진짜 관계, 미문서화)
+    warehouse_code  VARCHAR2(10) PRIMARY KEY,
+    warehouse_name  VARCHAR2(100) NOT NULL,
+    region          VARCHAR2(50)
+);
+
+CREATE TABLE SYSTEM_AUDIT_LOG (
+    -- ⚠️ '_AUDIT_LOG' 접미사가 EQUIPMENT_AUDIT_LOG와 같다 (거짓양성 유발용)
+    log_id     VARCHAR2(20) PRIMARY KEY,
+    actor_id   VARCHAR2(20) NOT NULL,
+    action     VARCHAR2(50) NOT NULL,
+    logged_at  DATE DEFAULT SYSDATE
+);

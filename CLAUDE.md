@@ -18,8 +18,8 @@ docs/과제계획서.md (제안·심사 기준)  →  실제 구현 + 측정  �
 |---|---|---|
 | `docs/평가기준.md` | 심사 기준. 3개 평가항목 + **제한사항 4가지** | 불변 |
 | `docs/과제계획서.md` | 제안서. ProjectView 위키 최종 제출본 | 불변(수정 시 위키 동기화 필요) |
-| `docs/PRD.md` | 요구사항 정의서 (FR/PR/SR/QR/IR/DR/CO **54건**) + 추진 일정(마감 2026-10-30) | 진행하며 갱신 |
-| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR **13건**, 선택지·트레이드오프) | 진행하며 갱신 |
+| `docs/PRD.md` | 요구사항 정의서 (FR/PR/SR/QR/IR/DR/CO **56건**) + 추진 일정(마감 2026-10-30) | 진행하며 갱신 |
+| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR **16건**, 선택지·트레이드오프) | 진행하며 갱신 |
 | `docs/TO-DO.md` | **실행 계획**. Phase P0~P10, 이행 체크리스트 C1~C15 | 진행하며 갱신 |
 | `docs/DATA-GUIDE.md` | 목업 데이터를 실제 사내 시스템 데이터로 동일 형식 전환하는 절차 | 진행하며 갱신 |
 | `docs/DATA-AI-STRATEGY.md` | **데이터·AI 활용 근본 재검토** — 왜 목업이 그대로는 부족한지, AI가 실제로 기여하는 지점은 어디인지 | 원칙 문서, 안정적 |
@@ -28,7 +28,7 @@ docs/과제계획서.md (제안·심사 기준)  →  실제 구현 + 측정  �
 
 작업 시작 전 `docs/TO-DO.md`와 `docs/작업현황.md`를 먼저 읽는다.
 
-## 반드시 알아야 할 맥락 4가지
+## 반드시 알아야 할 맥락 5가지
 
 여러 문서와 외부 저장소를 교차 확인해야만 알 수 있는 사항이라 여기 기록한다.
 
@@ -72,6 +72,27 @@ Oracle 딕셔너리 조회로는 보이지 않고 코드 검색으로만 발견�
 
 새로운 목업 데이터나 골든셋을 추가할 때는 "이것이 결정론적 조회만으로 완벽히 풀리지는
 않는가"를 항상 자문한다. 완벽히 풀린다면 AI의 기여를 증명하는 데 그 데이터는 쓸모가 없다.
+
+### ⑤ 운영 코드베이스는 폴리글랏 100개 저장소이고, Oracle은 물리적 FK를 쓰지 않는다
+
+사용자가 제공한 실제 정보다(`docs/DATA-AI-STRATEGY.md` 2차 검토, `ARCHITECTURE.md`
+AD-014~016). 운영 코드는 **X-Platform UI + Spring 1.0 Java + Oracle**이 주력이고,
+SpringBoot·C++ Builder·Entera·PowerBuilder·.NET·classic ASP가 섞인 **폴리글랏 저장소
+약 100개**(Git 미사용 시스템 제외, `CO-009`)에 흩어져 있다 — **Python은 이 목록에
+없다.** 1차 P1의 목업 코드베이스가 전부 Python이었던 것 자체가 오류였다(우리 Agent의
+구현 언어와 검색 대상 코드베이스를 혼동함). 목업을 6개 저장소(Java 레거시 코어·
+SpringBoot·PowerBuilder·C++Builder·classic ASP·.NET)로 전면 교체했다.
+
+Oracle은 ExaData 통합 DB(약 2만 테이블)이고 **직접 접속이 불가**하며(간접 API/MCP
+경유만, `CO-010`), 결정적으로 **어떤 테이블도 물리적 FK를 쓰지 않는다** — "숨은
+의존성"(맥락 ④)은 예외가 아니라 전 테이블의 기본값이다. 영향도 분석은 "그래프 조회"가
+아니라 문서화된 관계·명명 규칙·코드 사용 증거 세 신호를 LLM이 종합하는 **확률적
+추론**이어야 한다(`ARCHITECTURE.md` AD-015). `ImpactResult`가 신뢰도·근거유형을 가진
+`ImpactCandidate` 목록으로 재설계된 이유다.
+
+**미확정 가정 2건**(사용자 확인 필요, `docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정"):
+① Confluence MCP가 이 개발 세션에서 지금 연결되어 있는지, ② Oracle 메타데이터 API/MCP
+구축이 본 과제 범위에 포함되는지.
 
 ## 기술 선택을 지배하는 제약
 
@@ -126,14 +147,16 @@ uvicorn src.api.main:app --reload        # (P8에서 작성 예정) 동작 증�
 
 ### P1에서 만든 것 — 도메인 모델·목업 데이터·Connector
 
-- `src/models/`: `CRInfo`·`SearchHit`·`ImpactResult`·`GateResult`·`AnalysisReport` (Pydantic)
+- `src/models/`: `CRInfo`·`SearchHit`·`ImpactCandidate`/`ImpactResult`·`GateResult`·
+  `AnalysisReport`·`CRResolution` (Pydantic)
 - `src/connectors/`: 두드림·GitHub·Confluence·Oracle 4종 ABC + `factory.get_connector()` +
   `mock/` 구현체. `USE_MOCK_CONNECTORS` 미설정 시 기본값은 Mock(CO-005)이며, 실 연동을
   요청하면 `NotImplementedError`로 명확히 알린다 — 조용히 실패하지 않는다.
-- `data/mock/`: CR 이력 36건(3유형×12), 상호 참조하는 샘플 코드베이스, 헤딩 구조를 가진
-  Confluence 문서, Oracle DDL + 의존성 JSON. 전부 같은 도메인(생산관리·자재관리)의
-  같은 테이블명·프로그램명을 공유하도록 설계해, P5(영향도 분석)에서 실제로 의미 있는
-  연쇄를 보여줄 수 있게 했다.
+  `OracleConnector`에 `find_related_by_naming()` 포함(맥락 ⑤).
+- `data/mock/`: CR 이력 36건(3유형×12), **폴리글랏 저장소 6개**(Java·SpringBoot·
+  PowerBuilder·C++Builder·ASP·.NET), 헤딩 구조를 가진 Confluence 문서, Oracle 스키마
+  24개(도메인 15 + 노이즈/후보 9). 전부 같은 도메인(생산관리·자재관리) 용어를 공유하도록
+  설계해, P5(영향도 분석)에서 실제로 의미 있는 연쇄를 보여줄 수 있게 했다.
 - **`docs/DATA-GUIDE.md`**: 이 목업과 동일한 형식으로 실제 사내 시스템에서 데이터를
   내려받는 절차. 사내망 전환 시 코드를 고치지 않고 `data/mock/` → `data/real/` 교체만으로
   연동되게 하는 것이 목적이다. 두드림·GitHub·Confluence의 필드명은 검증되지 않은
@@ -141,6 +164,8 @@ uvicorn src.api.main:app --reload        # (P8에서 작성 예정) 동작 증�
 - **(보강) `CRResolution`·`EQUIPMENT_AUDIT_LOG`**: 맥락 ④의 실행 결과. `data/mock/
   cr_resolutions.json`이 Ground Truth를, FK 없는 `EQUIPMENT_AUDIT_LOG`가 "딕셔너리만으로는
   불충분함"을 코드 수준에서 증명한다. 상세는 `docs/DATA-AI-STRATEGY.md`.
+- **(2차 재검토) 폴리글랏 저장소·무FK Oracle**: 맥락 ⑤의 실행 결과. 상세는
+  `docs/DATA-AI-STRATEGY.md` 2차 검토(검토 4~6).
 
 ## 목표 아키텍처
 

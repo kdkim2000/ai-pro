@@ -1,5 +1,9 @@
-"""Oracle 19c Mock Connector. data/mock/oracle_schema.json을 ALL_TAB_COLUMNS/ALL_DEPENDENCIES
-조회 결과인 것처럼 서빙한다. 실제 연동 시 대체할 SQL은 docs/DATA-GUIDE.md에 명시되어 있다.
+"""Oracle Mock Connector. data/mock/oracle_schema.json을 서빙한다.
+
+실 운영 Oracle(ExaData, 약 2만 테이블)은 물리적 FK가 없다(docs/DATA-AI-STRATEGY.md
+검토 5). `get_dependencies()`는 "문서화된(documented)" 관계만 반환하도록 설계했고
+(대부분 비어있거나 불완전할 수 있음), `find_related_by_naming()`이 명명 규칙 기반
+2차 신호를 제공한다. 실제 연동 시 대체할 API/MCP 설계는 docs/DATA-GUIDE.md에 명시.
 """
 
 from __future__ import annotations
@@ -32,3 +36,12 @@ class OracleMockConnector(OracleConnector):
         if table is None:
             return []
         return list(table["columns"])
+
+    def find_related_by_naming(self, column_pattern: str) -> list[str]:
+        pattern = column_pattern.lower()
+        matches = [
+            table_name
+            for table_name, table in self._schema.items()
+            if any(pattern in col["name"].lower() for col in table["columns"])
+        ]
+        return sorted(matches)

@@ -5,7 +5,16 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from src.models import AnalysisReport, CRInfo, CRResolution, CRType, GateResult, ImpactResult, SearchHit
+from src.models import (
+    AnalysisReport,
+    CRInfo,
+    CRResolution,
+    CRType,
+    GateResult,
+    ImpactCandidate,
+    ImpactResult,
+    SearchHit,
+)
 
 
 def test_cr_info_requires_core_fields():
@@ -49,6 +58,33 @@ def test_impact_result_defaults_to_no_issues():
     assert impact.involves_db_change is False
 
 
+def test_impact_candidate_requires_confidence_and_evidence_type():
+    """docs/DATA-AI-STRATEGY.md 검토 5: 물리적 FK가 없으므로 영향도는 확률적 추론이다 —
+    후보마다 신뢰도·근거유형이 있어야 한다."""
+    candidate = ImpactCandidate(
+        name="MATERIAL_MASTER", confidence=0.95, evidence_type="code_usage", evidence="MaterialServiceImpl.java에서 조회"
+    )
+    assert 0.0 <= candidate.confidence <= 1.0
+
+    with pytest.raises(ValidationError):
+        ImpactCandidate(name="X", confidence=1.5, evidence_type="code_usage")  # 범위 초과
+
+    with pytest.raises(ValidationError):
+        ImpactCandidate(name="X", confidence=0.5, evidence_type="not_a_valid_type")
+
+
+def test_impact_result_holds_candidates_not_bare_strings():
+    impact = ImpactResult(
+        cr_id="CR-0001",
+        affected_tables=[
+            ImpactCandidate(name="MATERIAL_MASTER", confidence=1.0, evidence_type="documented"),
+            ImpactCandidate(name="PURCHASE_ORDER", confidence=0.4, evidence_type="naming_convention"),
+        ],
+    )
+    assert impact.affected_tables[0].name == "MATERIAL_MASTER"
+    assert impact.affected_tables[1].confidence == 0.4
+
+
 def test_gate_result_no_llm_related_fields():
     """게이트는 LLM을 호출하지 않는다(ARCHITECTURE.md AD-008) — 모델에 신뢰도·모델명 필드가 없어야 한다."""
     result = GateResult(step="requirement", passed=True)
@@ -60,11 +96,14 @@ def test_gate_result_no_llm_related_fields():
 def test_analysis_report_composes_nested_models():
     report = AnalysisReport(
         cr_id="CR-0001",
-        impact=ImpactResult(cr_id="CR-0001", affected_tables=["MATERIAL_MASTER"]),
+        impact=ImpactResult(
+            cr_id="CR-0001",
+            affected_tables=[ImpactCandidate(name="MATERIAL_MASTER", confidence=1.0, evidence_type="documented")],
+        ),
         similar_cases=[SearchHit(doc_id="d1", source="cr_history", chunk_type="cr_record", text="x", score=0.8, rank=1)],
     )
     assert report.hitl_status == "not_reached"
-    assert report.impact.affected_tables == ["MATERIAL_MASTER"]
+    assert report.impact.affected_tables[0].name == "MATERIAL_MASTER"
     assert len(report.similar_cases) == 1
 
 

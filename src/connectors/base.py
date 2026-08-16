@@ -43,7 +43,10 @@ class DoodreamConnector(ABC):
 
 
 class GitHubConnector(ABC):
-    """GitHub Enterprise — 코드베이스 검색 대상 (PRD IR-002)."""
+    """GitHub Enterprise — 코드베이스 검색 대상. 실제로는 ~100개 폴리글랏 저장소
+    (Java/Spring·SpringBoot·C++Builder·PowerBuilder·.NET·ASP)이며, Git을 쓰지 않는
+    시스템은 본 과제 범위에서 제외한다(PRD CO-009). (PRD IR-002)
+    """
 
     @abstractmethod
     def search_code(self, query: str, top_k: int = 10) -> list[dict[str, Any]]:
@@ -56,6 +59,11 @@ class GitHubConnector(ABC):
     @abstractmethod
     def read_file(self, file_path: str) -> str:
         """파일 전체 내용 조회."""
+
+    @abstractmethod
+    def list_repos(self) -> list[str]:
+        """색인된 저장소 목록. 실제 ~100개 중 대표 표본만 색인한다
+        (docs/ARCHITECTURE.md AD-016 저장소 표본 추출 전략)."""
 
 
 class ConfluenceConnector(ABC):
@@ -71,12 +79,26 @@ class ConfluenceConnector(ABC):
 
 
 class OracleConnector(ABC):
-    """Oracle 19c 딕셔너리 — 테이블·컬럼·의존성 메타데이터, **읽기 전용** (PRD IR-004)."""
+    """Oracle 메타데이터 — ExaData 통합 DB(약 2만 테이블)에 **간접 API/MCP로만** 접근
+    가능하고(직접 접속 불가), **물리적 FK를 쓰지 않는다** (PRD IR-004, CO-010).
+
+    이 제약 때문에 `get_dependencies()`만으로는 실제 관계 대부분을 알 수 없다
+    (docs/DATA-AI-STRATEGY.md 검토 5). `find_related_by_naming()`이 재현율은 높지만
+    정밀도가 낮은 2차 신호를 제공하고, 최종 판단은 Skill 2가 코드 사용 증거·LLM 종합과
+    함께 신뢰도를 매겨 내린다 — 이 커넥터는 확정 답을 주지 않는다.
+    """
 
     @abstractmethod
     def get_dependencies(self, table_name: str) -> dict[str, list[str]]:
-        """대상 테이블의 의존 관계. {"depends_on": [...], "referenced_by": [...], "programs": [...]}."""
+        """**문서화된(documented)** 관계만 반환한다 — 물리적 FK 조회가 아니다.
+        {"depends_on": [...], "referenced_by": [...], "programs": [...]}.
+        대부분의 실제 관계는 문서화되어 있지 않으므로 빈 배열이 나올 수 있다."""
 
     @abstractmethod
     def get_table_columns(self, table_name: str) -> list[dict[str, Any]]:
         """테이블 컬럼 목록. 각 항목은 {name, type, nullable}."""
+
+    @abstractmethod
+    def find_related_by_naming(self, column_pattern: str) -> list[str]:
+        """컬럼명에 `column_pattern`을 포함하는 모든 테이블을 찾는다 — 명명 규칙 기반
+        2차 신호. 재현율은 높지만 범용 컬럼명(예: `status`)에서는 정밀도가 낮다."""

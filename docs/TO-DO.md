@@ -95,11 +95,11 @@ docs/결과보고서.md (증빙)
 | C2 | LangGraph 상태머신 DAG + CR 유형 3분기(신규/변경/DB변경) | 개선방법·AI기술② | 이식 가능 | P4 |
 | C3 | HITL 중단점 `interrupt()` — 리포트 검수 지점 | 개선방법·AI기술② | 이식 가능 (결함 수정) | P4 |
 | C4 | 에러 복구 — 오류 노드 + 재시도 + 신뢰도 에스컬레이션 | AI기술② | 이식 가능 | P4 |
-| C5 | 청크 전략 3종 — 코드 AST / 문서 Markdown 헤딩 / CR 건단위 | AI기술①·최적화 | T2-1에서 이식 가능 | P2 |
+| C5 | 청크 전략 3종 — 코드 AST(**Java만**) / 문서 Markdown 헤딩 / CR 건단위, **비-Java 언어는 구조적 fallback** | AI기술①·최적화 | 설계 원칙 확정(AD-014), T2-1 청킹 골격 참고 | P2 |
 | C6 | **하이브리드 검색 — BM25 0.3 + Dense 0.7 가중 RRF** | AI기술①·최적화 | ❌ **전무** | **P3** |
 | C7 | **순수 Python BM25 직접 구현** (라이브러리 미가용 대비) | 최적화 | ❌ **전무** | **P3** |
 | C8 | **Cross-encoder Reranker + 3단 fallback** | AI기술①·최적화 | ❌ **전무** | **P3** |
-| C9 | Oracle 딕셔너리 `ALL_DEPENDENCIES`·`ALL_TAB_COLUMNS` 연동 | AI기술③·최적화 | 커넥터 완료 + **딕셔너리 단독으로는 불충분함을 증명하는 픽스처(`EQUIPMENT_AUDIT_LOG`) 확보** | P5 |
+| C9 | Oracle 메타데이터 연동(**물리적 FK 없음 전제**, AD-015) | AI기술③·최적화 | 커넥터 완료(`get_dependencies`+`find_related_by_naming`) + **딕셔너리 단독으로는 불충분함을 증명하는 픽스처(`EQUIPMENT_AUDIT_LOG`) 확보** | P5 |
 | C10 | 확정 규칙 검증 게이트 — LLM 미호출, Config 기반 | AI기술④·최적화 | 이식 가능 (규칙 재작성) | P6 |
 | C11 | 이력 축적 → 벡터 재색인 자기개선 루프 | AI기술⑤ | ❌ 신규 | P9 |
 | C12 | Config 파라미터화 + TTL 캐싱 + 토큰 절감 | 최적화 | ❌ **config.yaml 미배선** | P0·P5 |
@@ -198,9 +198,14 @@ P0 → P1 → P2 → P3 ─┐
 - [x] Pydantic 도메인 모델 (`CRInfo`, `SearchHit`, `ImpactResult`, `GateResult`, `AnalysisReport`) — `src/models/`
 - [x] **합성 데이터셋 구축** — `data/mock/`
   - [x] CR 이력 36건 (신규 화면 개발 12 / 기능 변경 12 / DB 스키마 변경 12) — `cr_history.json`
-  - [x] 샘플 Python 코드베이스 (5개 도메인 모듈, 상호 의존) — `codebase/`
+  - [x] ~~샘플 Python 코드베이스~~ → **(2차 재검토로 대체) 폴리글랏 저장소 표본 6개**
+    (Java Spring 1.0·SpringBoot·PowerBuilder·C++Builder·classic ASP·.NET) — `codebase/repo-*/`.
+    실제 운영 코드베이스에 Python이 없다는 사실을 뒤늦게 발견해 전면 재구성함
+    (`docs/DATA-AI-STRATEGY.md` 검토 4)
   - [x] Confluence 형식 개발/운영 문서 (헤딩 구조 포함) 3종 — `confluence/`
-  - [x] Oracle DDL 스키마 + 의존성 관계 — `oracle_ddl.sql` + `oracle_schema.json`
+  - [x] Oracle DDL 스키마 + 의존성 관계(24개 테이블: 도메인 15 + 노이즈/후보 9) —
+    `oracle_ddl.sql` + `oracle_schema.json`. 물리적 FK 없는 실 환경을 반영해 대부분
+    FK 미선언 (`docs/DATA-AI-STRATEGY.md` 검토 5)
 - [x] Connector ABC + Factory + Mock 4종 (두드림·GitHub·Confluence·Oracle) — `src/connectors/`
 - [x] **(추가) 실데이터 전환 가이드** — `docs/DATA-GUIDE.md`. 목업과 동일 형식으로 사내
   시스템에서 실데이터를 내려받는 절차, 필드 매핑표(확인 필요 항목 명시), 검증 스크립트,
@@ -213,6 +218,30 @@ P0 → P1 → P2 → P3 ─┐
     검색으로만 발견되는 "숨은 의존성" 픽스처 (`ARCHITECTURE.md` AD-013)
   - 이 둘을 `CR-2609-005` 하나의 서사로 연결(사전 분석 예상과 실제 영향이 달랐던 근접 실패 사례)
   - 검증 테스트 4건 추가, 전체 37개 테스트 통과
+- [x] **(2차 재검토, 2026-08-16) 실제 운영 환경 반영 — 사용자 제공 정보 기반 전면 재설계**.
+  실 운영은 폴리글랏 ~100개 저장소(X-Platform·Spring 1.0 Java·SpringBoot·C++Builder·
+  Entera·PowerBuilder·.NET·ASP), Confluence 1000페이지, ExaData 2만 테이블(직접 접속
+  불가, **물리적 FK 미사용**)임을 반영:
+  - `ImpactResult` 재설계 — `affected_tables`/`affected_programs`가 `list[str]`에서
+    신뢰도·근거유형을 가진 `ImpactCandidate` 목록으로 변경 (`CRResolution`은 확정된
+    사실이므로 그대로 유지 — 예측과 정답을 모델 수준에서 구분)
+  - `OracleConnector.find_related_by_naming()` 신규 — 명명 규칙 기반 2차 신호.
+    `get_dependencies()`는 "문서화된(documented, 희소함)" 관계로 의미 재정의
+  - Oracle 목업에 노이즈/후보 테이블 9종 추가(24개 규모) — 명명 규칙 거짓양성 유발용
+    3종(`HR_ATTENDANCE_LOG`·`FINANCE_INVOICE`·`SYSTEM_AUDIT_LOG`), 미문서화 진짜 관계
+    2종(`PURCHASE_ORDER`·`WAREHOUSE_MASTER`), 순수 노이즈 4종
+  - **코드베이스를 Python에서 폴리글랏 저장소 6개로 전면 교체** — 운영 코드베이스에
+    Python이 없다는 것 자체가 1차 설계의 오류였음(`repo-legacy-core` Java Spring 1.0,
+    `repo-api-gateway` SpringBoot, `repo-client-pb` PowerBuilder, `repo-desktop-cpp`
+    C++Builder, `repo-intranet-asp` classic ASP, `repo-util-dotnet` .NET)
+  - `GitHubMockConnector`를 다중 확장자·저장소 인식 구조로 재작성, `list_repos()` 추가
+  - 테스트 8건 추가/개편, 전체 **45개 테스트 통과**
+  - `docs/PRD.md`(CO-009·CO-010 신규, IR-002·IR-004·FR-008 개정, 요구사항 56건),
+    `docs/ARCHITECTURE.md`(AD-014·015·016 신규, ADR 16건), `docs/DATA-GUIDE.md`,
+    `CLAUDE.md`에 반영
+  - **미확정 가정 2건** — Confluence MCP의 이 세션 내 실시간 가용 여부, Oracle 메타데이터
+    API/MCP 구축의 본 과제 범위 포함 여부. `docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정"
+    절 참조, 사용자 확인 필요
 
 **DoD**: 4개 커넥터 모두 목업 데이터를 조회하는 테스트 통과. 실제 시스템 어댑터는 인터페이스만 존재해도 됨
 → **충족**: `tests/test_connectors.py`(21개) + `tests/test_models.py`(6개), 전체 30개 테스트 통과
@@ -221,17 +250,27 @@ P0 → P1 → P2 → P3 ─┐
 
 ### P2. 인덱싱 파이프라인
 
+> **2차 재검토로 범위 변경됨** (`docs/DATA-AI-STRATEGY.md` 검토 4, `ARCHITECTURE.md`
+> AD-014): 운영 코드베이스에 Python은 없다. 코드 청킹의 주력은 **Java**이고, 나머지
+> 언어(PowerBuilder·C++Builder·ASP·.NET)는 언어 무관 구조적 fallback으로 처리한다.
+
 **작업**
 
 - [ ] 청킹 3종 이식 및 결함 수정
-  - **코드**: Python AST 파싱, 함수·클래스 단위
-  - **문서**: Markdown 헤딩 섹션 단위
+  - **코드 — Java**: AST 파싱(`javalang`/`tree-sitter-java`), 함수·클래스 단위.
+    **사내망 설치 가능 여부를 착수 시점에 먼저 검증** — 실패 시 fallback으로 강등
+  - **코드 — Java 외 전체**(PowerBuilder·C++Builder·ASP·.NET): 언어 무관 구조적
+    fallback(함수/프로시저 키워드 정규식 우선 분할, 실패 시 고정 크기), 확장자로 언어 태깅
+  - **문서**: Markdown 헤딩 섹션 단위 (Confluence는 HTML→마크다운 변환 순서 주의, AD-012)
   - **CR 이력**: 건 단위
+- [ ] `data/mock/codebase/repo-*/`(6개 저장소, 5개 언어)로 위 청킹 전략 검증 — 최소
+      Java 1건 + fallback 대상 언어 1건 이상에서 청크가 실제로 생성되는지 확인
 - [ ] 임베딩 Provider 추상화 (mock / sentence-transformers / OpenAI)
 - [ ] 로컬 벡터 스토어 (numpy + sqlite), 3개 컬렉션 분리
 - [ ] 결정적 chunk_id 기반 멱등 업서트 (재색인 시 중복 방지)
 
-**DoD**: 3개 컬렉션 인덱스 생성 완료, 재색인해도 문서 수가 증가하지 않음
+**DoD**: 3개 컬렉션 인덱스 생성 완료, 재색인해도 문서 수가 증가하지 않음. 6개 표본
+저장소 전체가 언어와 무관하게 최소 1개 이상의 청크를 생성함
 
 **충족**: C5
 
@@ -289,18 +328,31 @@ P0 → P1 → P2 → P3 ─┐
 
 ### P5. Skill 2종 구현
 
+> **2차 재검토로 Skill 2 설계 변경됨** (`docs/DATA-AI-STRATEGY.md` 검토 5,
+> `ARCHITECTURE.md` AD-015): 운영 Oracle은 물리적 FK가 없다. "딕셔너리 조회로 정답을
+> 얻는다"가 아니라 **세 신호(문서화된 관계·명명 규칙·코드 사용 증거)를 LLM이 종합해
+> 신뢰도를 매기는** 것이 Skill 2의 실제 작업이다. 최종 산출물은 `ImpactResult`
+> (`ImpactCandidate` 목록, 각각 confidence·evidence_type·evidence 포함).
+
 **작업**
 
 - [ ] `BaseSkill` 이식 (재시도·시간측정·신뢰도 에스컬레이션·감사로그)
 - [ ] **Skill 1 — 요구사항 구체화**
   - 입력: CR 원문 → P3 검색으로 유사 CR·관련 코드·관련 문서 조회
   - 컨텍스트 조립 → LLM → 구조화 요구사항 + 담당자 확인 질문 목록
-- [ ] **Skill 2 — 영향도 분석**
-  - Oracle 딕셔너리 쿼리 직접 작성 (`ALL_DEPENDENCIES`, `ALL_TAB_COLUMNS`)
-  - 코드베이스 검색과 결합 → 영향 테이블·프로그램 목록 산출
+- [ ] **Skill 2 — 영향도 분석 (신뢰도 기반 증거 종합)**
+  - 신호 ①: `OracleConnector.get_dependencies()` — 문서화된 관계(희소함을 전제)
+  - 신호 ②: `OracleConnector.find_related_by_naming()` — 명명 규칙(재현율 높음·정밀도 낮음)
+  - 신호 ③: 폴리글랏 코드베이스(P2에서 인덱싱된 6개 저장소, 5개 언어) 검색 — 실제 사용 증거
+  - LLM이 세 신호를 종합해 `ImpactCandidate`(신뢰도·근거유형·근거) 목록 생성
+  - **필수 검증 케이스**: `EQUIPMENT_AUDIT_LOG`(딕셔너리엔 없고 코드 증거로만 발견)를
+    실제로 후보에 포함시키는지, `PURCHASE_ORDER`/`WAREHOUSE_MASTER`(명명 규칙+코드
+    증거로 발견되는 미문서화 관계)를 놓치지 않는지, `HR_ATTENDANCE_LOG` 같은 명명
+    규칙 거짓양성을 낮은 신뢰도로 강등하거나 배제하는지
 - [ ] TTL 캐싱 (Oracle 반복 조회), 검색 결과 하위 컷오프, 프롬프트 구조화
 
-**DoD**: 두 Skill 모두 실제 LLM·커넥터를 호출하며 하드코딩 반환값이 0건. 캐시 히트율이 로그에 기록됨
+**DoD**: 두 Skill 모두 실제 LLM·커넥터를 호출하며 하드코딩 반환값이 0건. 캐시 히트율이
+로그에 기록됨. Skill 2가 위 "필수 검증 케이스" 3건을 모두 통과함
 
 **충족**: C9, C12
 
@@ -508,6 +560,9 @@ P0 → P1 → P2 → P3 ─┐
 | 한국어 형태소 분석기 미가용 | BM25 품질 저하 | n-gram 기반 토크나이저 fallback 구현 (C7의 "라이브러리 미가용 대비" 설계와 일치) |
 | 범위 초과 | 2 Skill 완성도 저하 | **2 Skill 완성이 최우선**. 추가 Skill은 P10 이후 여력이 있을 때만 착수 |
 | LLM 키 미확보 | E2E 검증 불가 | Provider 추상화의 Mock으로 파이프라인을 완주시키고, 키 확보 시 교체만으로 실측 |
+| **Java AST 파서 사내망 미설치**(`javalang`/`tree-sitter-java`) | C5 핵심 청킹 전략 무력화 | P2 착수 시 최우선 검증. 실패 시 Java도 구조적 fallback으로 강등 — "AST 청킹 가능 언어가 사실상 없다"는 발견 자체를 결과보고서에 정직하게 기재 |
+| **Oracle 메타데이터 API/MCP가 아직 없음**(간접 접근 전제, CO-010) | Skill 2가 소비할 실제 인터페이스가 부재 — PoC는 Mock으로 대체 가능하나 사내망 실측 단계에서 병목 | 본 과제 범위는 그 API가 존재한다고 가정하고 인터페이스만 설계·소비하는 것으로 한정(가정, 사용자 확인 필요). 구축 자체가 필요하면 별도 과제/팀 협의 사항으로 리스크 기재 |
+| Confluence MCP의 이 세션 내 실시간 가용 여부 불명확 | P2~P7이 순수 목업으로 검증할지, 실제 콘텐츠로 검증 가능할지가 갈림 | 현재는 CO-005(PoC 개발 환경은 사내 접근 불가)가 유지된다고 가정, 목업 위주로 진행. 실제로 가용하면 P7에서 실콘텐츠 검증으로 전환(사용자 확인 필요) |
 
 ---
 
