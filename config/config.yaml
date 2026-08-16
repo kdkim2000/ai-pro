@@ -36,8 +36,14 @@ rag:
 vectordb:
   provider: local
   collections:
+    # github_code는 다른 두 컬렉션과 변경 속도(churn rate)가 근본적으로 다르다
+    # (ARCHITECTURE.md AD-018) — 일 수십 건 PR로 상시 변경되어 Dense 재임베딩이
+    # 항상 뒤처질 수 있으므로, 신선도 갱신이 저렴한 BM25 비중을 높게 잡는다.
+    # rag.bm25_weight/dense_weight(전역 기본값)를 이 값이 있으면 덮어쓴다.
     github_code:
       top_k: 5
+      bm25_weight: 0.5
+      dense_weight: 0.5
     confluence_docs:
       top_k: 5
     cr_history:
