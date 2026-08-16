@@ -1,0 +1,145 @@
+{
+  "_comment": "Mock Oracle Connector가 실제로 읽는 구조화 데이터. ALL_TAB_COLUMNS/ALL_DEPENDENCIES 조회 결과를 흉내낸다. data/mock/oracle_ddl.sql과 항상 일치시킬 것. 실데이터 전환 절차는 docs/DATA-GUIDE.md 참조.",
+  "tables": {
+    "PROCESS_MASTER": {
+      "columns": [
+        {"name": "process_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "process_name", "type": "VARCHAR2(100)", "nullable": false}
+      ],
+      "depends_on": [],
+      "referenced_by": ["PRODUCTION_SCHEDULE"],
+      "programs": []
+    },
+    "MATERIAL_MASTER": {
+      "columns": [
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_name", "type": "VARCHAR2(200)", "nullable": false},
+        {"name": "origin_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": ["MATERIAL_STOCK", "BOM_ITEM", "QUALITY_INSPECTION", "DRAWING_MASTER"],
+      "programs": ["MaterialService"]
+    },
+    "MATERIAL_STOCK": {
+      "columns": [
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "warehouse_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "quantity", "type": "NUMBER", "nullable": false},
+        {"name": "safety_stock_qty", "type": "NUMBER", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER"],
+      "referenced_by": [],
+      "programs": ["MaterialService"]
+    },
+    "PRODUCTION_SCHEDULE": {
+      "columns": [
+        {"name": "schedule_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "process_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "planned_qty", "type": "NUMBER", "nullable": false},
+        {"name": "actual_qty", "type": "NUMBER", "nullable": true}
+      ],
+      "depends_on": ["PROCESS_MASTER"],
+      "referenced_by": ["WORK_ORDER"],
+      "programs": ["ProductionScheduler"]
+    },
+    "WORK_ORDER": {
+      "columns": [
+        {"name": "order_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "schedule_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "status", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": ["PRODUCTION_SCHEDULE"],
+      "referenced_by": ["WORK_ORDER_HISTORY"],
+      "programs": ["WorkOrderManager"]
+    },
+    "WORK_ORDER_HISTORY": {
+      "columns": [
+        {"name": "history_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "order_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "old_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "new_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "changed_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["WORK_ORDER"],
+      "referenced_by": [],
+      "programs": ["WorkOrderManager"]
+    },
+    "BOM_ITEM": {
+      "columns": [
+        {"name": "item_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "parent_item_id", "type": "VARCHAR2(20)", "nullable": true},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "valid_from", "type": "DATE", "nullable": true},
+        {"name": "valid_to", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER", "BOM_ITEM"],
+      "referenced_by": ["BOM_ITEM"],
+      "programs": ["BomService"]
+    },
+    "DEFECT_TYPE_CODE": {
+      "columns": [
+        {"name": "defect_type_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "defect_type_name", "type": "VARCHAR2(100)", "nullable": false}
+      ],
+      "depends_on": [],
+      "referenced_by": ["QUALITY_INSPECTION"],
+      "programs": []
+    },
+    "QUALITY_INSPECTION": {
+      "columns": [
+        {"name": "inspection_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "inspection_date", "type": "DATE", "nullable": false},
+        {"name": "defect_type", "type": "VARCHAR2(50)", "nullable": true},
+        {"name": "defect_type_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER", "DEFECT_TYPE_CODE"],
+      "referenced_by": [],
+      "programs": ["QualityInspectionService"]
+    },
+    "EQUIPMENT_MASTER": {
+      "columns": [
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_name", "type": "VARCHAR2(100)", "nullable": false},
+        {"name": "owner_dept_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": ["EQUIPMENT_STATUS_LOG", "EQUIPMENT_MAINTENANCE"],
+      "programs": ["EquipmentMonitor"]
+    },
+    "EQUIPMENT_STATUS_LOG": {
+      "columns": [
+        {"name": "log_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "status", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "duration_min", "type": "NUMBER", "nullable": false},
+        {"name": "logged_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["EQUIPMENT_MASTER"],
+      "referenced_by": [],
+      "programs": ["EquipmentMonitor"]
+    },
+    "EQUIPMENT_MAINTENANCE": {
+      "columns": [
+        {"name": "maintenance_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "cycle_unit", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "next_due_date", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["EQUIPMENT_MASTER"],
+      "referenced_by": [],
+      "programs": ["EquipmentMonitor"]
+    },
+    "DRAWING_MASTER": {
+      "columns": [
+        {"name": "drawing_no", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": true},
+        {"name": "revision_no", "type": "NUMBER", "nullable": true},
+        {"name": "revision_date", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER"],
+      "referenced_by": [],
+      "programs": []
+    }
+  }
+}

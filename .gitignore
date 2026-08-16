@@ -16,3 +16,7 @@ data/mock/*.db
 data/mock/*.sqlite
 data/*.npy
 *.log
+
+# 실데이터 스냅샷 (docs/DATA-GUIDE.md 절차로 생성 — 민감정보 포함 가능, 절대 커밋 금지)
+data/real/*
+!data/real/.gitkeep

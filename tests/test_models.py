@@ -1,0 +1,68 @@
+"""도메인 모델 스키마 검증. 필드 존재·타입·기본값이 PRD·ARCHITECTURE.md 계약과 일치하는지 확인한다."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from src.models import AnalysisReport, CRInfo, CRType, GateResult, ImpactResult, SearchHit
+
+
+def test_cr_info_requires_core_fields():
+    cr = CRInfo(
+        cr_id="CR-0001",
+        title="자재 입출고 현황 조회 화면 신규 개발",
+        description="자재 입출고 현황을 조회할 수 있는 화면이 필요함",
+        cr_type=CRType.NEW_DEV,
+        requester="김철수",
+        created_at="2026-07-01",
+    )
+    assert cr.status == "접수"
+    assert cr.assignee is None
+    assert cr.cr_type is CRType.NEW_DEV
+
+
+def test_cr_info_rejects_unknown_cr_type():
+    with pytest.raises(ValidationError):
+        CRInfo(
+            cr_id="CR-0002",
+            title="x",
+            description="x",
+            cr_type="invalid_type",
+            requester="x",
+            created_at="2026-07-01",
+        )
+
+
+def test_search_hit_rank_must_be_positive():
+    with pytest.raises(ValidationError):
+        SearchHit(doc_id="d1", source="github", chunk_type="code_block", text="x", score=0.9, rank=0)
+
+    hit = SearchHit(doc_id="d1", source="github", chunk_type="code_block", text="x", score=0.9, rank=1)
+    assert hit.metadata == {}
+
+
+def test_impact_result_defaults_to_no_issues():
+    impact = ImpactResult(cr_id="CR-0001")
+    assert impact.affected_tables == []
+    assert impact.oracle_consistency_issues == []
+    assert impact.involves_db_change is False
+
+
+def test_gate_result_no_llm_related_fields():
+    """게이트는 LLM을 호출하지 않는다(ARCHITECTURE.md AD-008) — 모델에 신뢰도·모델명 필드가 없어야 한다."""
+    result = GateResult(step="requirement", passed=True)
+    forbidden_fields = {"confidence", "model", "llm_provider"}
+    assert forbidden_fields.isdisjoint(GateResult.model_fields.keys())
+    assert result.attempts == 1
+
+
+def test_analysis_report_composes_nested_models():
+    report = AnalysisReport(
+        cr_id="CR-0001",
+        impact=ImpactResult(cr_id="CR-0001", affected_tables=["MATERIAL_MASTER"]),
+        similar_cases=[SearchHit(doc_id="d1", source="cr_history", chunk_type="cr_record", text="x", score=0.8, rank=1)],
+    )
+    assert report.hitl_status == "not_reached"
+    assert report.impact.affected_tables == ["MATERIAL_MASTER"]
+    assert len(report.similar_cases) == 1

@@ -191,19 +191,23 @@ P0 → P1 → P2 → P3 ─┐
 
 ---
 
-### P1. 도메인 모델 · 목업 데이터
+### P1. 도메인 모델 · 목업 데이터 ✅ 완료 (2026-08-16)
 
 **작업**
 
-- [ ] Pydantic 도메인 모델 (`CRInfo`, `SearchHit`, `ImpactResult`, `GateResult`, `AnalysisReport`)
-- [ ] **합성 데이터셋 구축**
-  - CR 이력 30건 이상 (신규 화면 개발 / 기능 변경 / DB 스키마 변경 3유형 혼합)
-  - 샘플 Python 코드베이스 (함수·클래스 다수, 상호 의존)
-  - Confluence 형식 개발/운영 문서 (헤딩 구조 포함)
-  - Oracle DDL 스키마 + 의존성 관계 (뷰·프로시저 포함)
-- [ ] Connector ABC + Factory + Mock 4종 (두드림·GitHub·Confluence·Oracle)
+- [x] Pydantic 도메인 모델 (`CRInfo`, `SearchHit`, `ImpactResult`, `GateResult`, `AnalysisReport`) — `src/models/`
+- [x] **합성 데이터셋 구축** — `data/mock/`
+  - [x] CR 이력 36건 (신규 화면 개발 12 / 기능 변경 12 / DB 스키마 변경 12) — `cr_history.json`
+  - [x] 샘플 Python 코드베이스 (5개 도메인 모듈, 상호 의존) — `codebase/`
+  - [x] Confluence 형식 개발/운영 문서 (헤딩 구조 포함) 3종 — `confluence/`
+  - [x] Oracle DDL 스키마 + 의존성 관계 — `oracle_ddl.sql` + `oracle_schema.json`
+- [x] Connector ABC + Factory + Mock 4종 (두드림·GitHub·Confluence·Oracle) — `src/connectors/`
+- [x] **(추가) 실데이터 전환 가이드** — `docs/DATA-GUIDE.md`. 목업과 동일 형식으로 사내
+  시스템에서 실데이터를 내려받는 절차, 필드 매핑표(확인 필요 항목 명시), 검증 스크립트,
+  적용 체크리스트. `data/real/`(gitignore 대상)이 그 목적지.
 
 **DoD**: 4개 커넥터 모두 목업 데이터를 조회하는 테스트 통과. 실제 시스템 어댑터는 인터페이스만 존재해도 됨
+→ **충족**: `tests/test_connectors.py`(21개) + `tests/test_models.py`(6개), 전체 30개 테스트 통과
 
 ---
 
@@ -489,7 +493,7 @@ P0 → P1 → P2 → P3 ─┐
 | Phase | 상태 | 완료일 |
 |---|---|---|
 | P0 부트스트랩 | ✅ 완료 | 2026-08-16 |
-| P1 도메인·목업 | ⬜ 대기 | |
+| P1 도메인·목업 | ✅ 완료 | 2026-08-16 |
 | P2 인덱싱 | ⬜ 대기 | |
 | P3 검색 ★ | ⬜ 대기 | |
 | P4 워크플로우 | ⬜ 대기 | |

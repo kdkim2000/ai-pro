@@ -18,7 +18,10 @@ docs/과제계획서.md (제안·심사 기준)  →  실제 구현 + 측정  �
 |---|---|---|
 | `docs/평가기준.md` | 심사 기준. 3개 평가항목 + **제한사항 4가지** | 불변 |
 | `docs/과제계획서.md` | 제안서. ProjectView 위키 최종 제출본 | 불변(수정 시 위키 동기화 필요) |
+| `docs/PRD.md` | 요구사항 정의서 (FR/PR/SR/QR/IR/DR/CO 53건) + 추진 일정(마감 2026-10-30) | 진행하며 갱신 |
+| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR 12건, 선택지·트레이드오프) | 진행하며 갱신 |
 | `docs/TO-DO.md` | **실행 계획**. Phase P0~P10, 이행 체크리스트 C1~C15 | 진행하며 갱신 |
+| `docs/DATA-GUIDE.md` | 목업 데이터를 실제 사내 시스템 데이터로 동일 형식 전환하는 절차 | 진행하며 갱신 |
 | `docs/결과보고서.md` | **최종 산출물**. 현재 `TBD` 다수 | 진행하며 채움 |
 | `docs/작업현황.md` | 세션 인계 노트 | 매 세션 갱신 |
 
@@ -75,29 +78,48 @@ Phase를 끝냈다고 판단하기 전에 해당 Phase에 배정된 C 항목이 
 
 ## 현재 상태와 개발 명령
 
-**저장소에 아직 코드가 없다.** `docs/`만 존재하고 git 커밋이 0건이다. 아래 명령은 **P0(부트스트랩) 완료 후** 사용 가능해진다. P0를 수행하는 인스턴스가 이 절을 실제 명령으로 갱신할 것.
+**P0(부트스트랩)·P1(도메인·목업) 완료.** 설정 로더, 도메인 모델 5종, Connector 4종(Mock),
+목업 데이터셋(`data/mock/`)이 갖춰져 있다. 다음은 P2(인덱싱)다. 진행 상태는
+`docs/TO-DO.md`의 「진행 상태」 표를 신뢰한다.
 
-환경: Python 3.12.10, pip만 설치된 클린 상태 (인터넷 접근 가능)
+환경: Python 3.12.10. `.venv`에는 P0~P1에서 실제로 쓰는 경량 의존성만 설치되어 있다
+(langgraph·fastapi·sentence-transformers는 P4·P8·P2~P3에서 실제로 그 코드를 작성할 때
+설치한다 — 미리 깔아두지 않는다).
 
 ```bash
-# P0에서 확립할 명령 (아직 동작하지 않음)
-python -m venv .venv && source .venv/Scripts/activate   # Windows Git Bash
-pip install -r requirements.txt
+source .venv/Scripts/activate            # Windows Git Bash (venv는 P0에서 이미 생성됨)
+pip install -r requirements.txt          # 새 Phase에서 무거운 의존성이 필요해지면 그때 설치
 
-pytest                                    # 전체 테스트
-pytest tests/rag/test_bm25.py            # 단일 파일
-pytest tests/rag/test_bm25.py::test_idf  # 단일 테스트
-pytest -k "hybrid or rerank"             # 패턴 매칭
+pytest                                    # 전체 테스트 (현재 30개, 전부 통과)
+pytest tests/test_connectors.py           # 단일 파일
+pytest tests/test_connectors.py::TestOracleMockConnector::test_get_dependencies_returns_expected_relations  # 단일 테스트
+pytest -k "config or connector"           # 패턴 매칭
 
-python -m eval.retrieval_ablation        # Recall@5 Ablation (결과보고서 근거)
-uvicorn src.api.main:app --reload        # 동작 증빙용 UI
+python -m eval.retrieval_ablation        # (P7에서 작성 예정) Recall@5 Ablation
+uvicorn src.api.main:app --reload        # (P8에서 작성 예정) 동작 증빙용 UI
 ```
 
-### P0에서 반드시 해결할 것 — 죽은 설정 문제
+### P0에서 해결한 것 — 죽은 설정 문제
 
-상류 저장소의 가장 큰 구조적 결함은 `config/config.yaml`을 **아무도 읽지 않는다**는 점이다. `MAX_STEPS`는 코드에 25로 하드코딩되어 설정의 20과 불일치하고, `${VAR}` 치환기도 `load_dotenv()` 호출도 없다.
+상류 저장소의 가장 큰 구조적 결함은 `config/config.yaml`을 **아무도 읽지 않는다**는 점이었다.
+`src/config/loader.py`가 이를 해결한다 — `${VAR}`/`${VAR:-기본값}` 치환, mtime 기반 핫리로드.
+전 모듈은 `from src.config import get_config`로만 파라미터를 읽는다(원칙 P4). 상세 근거는
+`docs/work-history/P0_부트스트랩.md` 참조.
 
-과제계획서는 "RAG Top-k·소스 Mix를 Config로 파라미터화"를 약속했으므로(C12), **P0에서 설정 로더를 만들고 전 모듈이 이를 통해서만 파라미터를 읽도록 배선한다.** 이후 어떤 모듈에서도 검색 가중치·Top-k·재시도 횟수·임계값을 하드코딩하지 않는다.
+### P1에서 만든 것 — 도메인 모델·목업 데이터·Connector
+
+- `src/models/`: `CRInfo`·`SearchHit`·`ImpactResult`·`GateResult`·`AnalysisReport` (Pydantic)
+- `src/connectors/`: 두드림·GitHub·Confluence·Oracle 4종 ABC + `factory.get_connector()` +
+  `mock/` 구현체. `USE_MOCK_CONNECTORS` 미설정 시 기본값은 Mock(CO-005)이며, 실 연동을
+  요청하면 `NotImplementedError`로 명확히 알린다 — 조용히 실패하지 않는다.
+- `data/mock/`: CR 이력 36건(3유형×12), 상호 참조하는 샘플 코드베이스, 헤딩 구조를 가진
+  Confluence 문서, Oracle DDL + 의존성 JSON. 전부 같은 도메인(생산관리·자재관리)의
+  같은 테이블명·프로그램명을 공유하도록 설계해, P5(영향도 분석)에서 실제로 의미 있는
+  연쇄를 보여줄 수 있게 했다.
+- **`docs/DATA-GUIDE.md`**: 이 목업과 동일한 형식으로 실제 사내 시스템에서 데이터를
+  내려받는 절차. 사내망 전환 시 코드를 고치지 않고 `data/mock/` → `data/real/` 교체만으로
+  연동되게 하는 것이 목적이다. 두드림·GitHub·Confluence의 필드명은 검증되지 않은
+  템플릿이므로, 실제 연동 전에 반드시 사내 시스템 문서로 재확인해야 한다.
 
 ## 목표 아키텍처
 
