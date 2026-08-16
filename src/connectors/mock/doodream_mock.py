@@ -46,10 +46,11 @@ class DoodreamMockConnector(DoodreamConnector):
 
     def get_recent_crs(self, days: int, status: str | None = None) -> list[CRInfo]:
         # 목업 데이터는 고정 날짜라 "최근 N일"을 실제 현재 시각 기준으로 계산하지 않는다.
-        # 대신 전체 이력을 최신순(created_at 내림차순)으로 정렬해 상위 항목을 반환한다 —
-        # 실제 연동 시에는 두드림 API의 날짜 필터를 그대로 사용한다(docs/DATA-GUIDE.md 참조).
+        # 대신 전체 이력을 최신순(접수일시=received_at 내림차순)으로 정렬해 상위 항목을
+        # 반환한다 — 실제 연동 시에는 두드림 API의 날짜 필터를 그대로 사용한다
+        # (docs/DATA-GUIDE.md 참조).
         candidates = [cr for cr in self._crs if status is None or cr.status == status]
-        return sorted(candidates, key=lambda cr: cr.created_at, reverse=True)
+        return sorted(candidates, key=lambda cr: cr.received_at, reverse=True)
 
     def get_resolution(self, cr_id: str) -> CRResolution | None:
         return self._resolutions.get(cr_id)

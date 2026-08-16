@@ -19,17 +19,22 @@ from src.models.cr import CRType
 
 
 class TestDoodreamMockConnector:
+    """요청ID 형식은 `YYYYMM-N` + 5자리 시리얼이다(두드림 실제 스키마 확정, 2026-08-16).
+    예: `202607-N00001`."""
+
     def setup_method(self):
         self.conn = DoodreamMockConnector()
 
     def test_get_cr_returns_known_record(self):
-        cr = self.conn.get_cr("CR-2607-001")
+        cr = self.conn.get_cr("202607-N00001")
         assert cr is not None
         assert cr.cr_type == CRType.NEW_DEV
         assert "자재" in cr.title
+        assert cr.system_name == "자재관리시스템"
+        assert cr.screen_id == "MAT-1001"
 
     def test_get_cr_returns_none_for_unknown_id(self):
-        assert self.conn.get_cr("CR-9999-999") is None
+        assert self.conn.get_cr("209912-N99999") is None
 
     def test_search_cr_history_filters_by_type(self):
         results = self.conn.search_cr_history("컬럼 추가", cr_type=CRType.DB_CHANGE)
@@ -46,19 +51,34 @@ class TestDoodreamMockConnector:
         assert len(all_crs) >= 30
         assert {cr.cr_type for cr in all_crs} == {CRType.NEW_DEV, CRType.FEATURE_CHANGE, CRType.DB_CHANGE}
 
+    def test_get_recent_crs_sorts_by_received_at_descending(self):
+        all_crs = self.conn.get_recent_crs(days=9999)
+        received = [cr.received_at for cr in all_crs]
+        assert received == sorted(received, reverse=True)
+
+    def test_pending_cr_has_no_assignee_or_action_plan(self):
+        pending = [cr for cr in self.conn.get_recent_crs(days=9999) if cr.status == "접수"]
+        assert len(pending) > 0
+        assert all(cr.assignee is None and cr.action_plan is None for cr in pending)
+
+    def test_completed_cr_has_action_result_and_resolved_at(self):
+        completed = [cr for cr in self.conn.get_recent_crs(days=9999) if cr.status == "완료"]
+        assert len(completed) > 0
+        assert all(cr.action_result is not None and cr.resolved_at is not None for cr in completed)
+
     def test_get_resolution_returns_ground_truth_for_completed_cr(self):
         # DR-007: 두드림에는 없는 "실제 영향" 정보 — CRResolution이 그 기준선
-        resolution = self.conn.get_resolution("CR-2607-001")
+        resolution = self.conn.get_resolution("202607-N00001")
         assert resolution is not None
         assert "MATERIAL_MASTER" in resolution.actual_affected_tables
         assert "MaterialService" in resolution.actual_affected_programs
 
     def test_get_resolution_returns_none_for_unresolved_cr(self):
-        assert self.conn.get_resolution("CR-9999-999") is None
+        assert self.conn.get_resolution("209912-N99999") is None
 
     def test_hidden_dependency_resolution_flags_the_near_miss(self):
-        """CR-2609-005: 사전 분석 단계 예상과 실제 영향이 달랐던 사례 (docs/DATA-AI-STRATEGY.md 검토 2)."""
-        resolution = self.conn.get_resolution("CR-2609-005")
+        """202609-N00005: 사전 분석 단계 예상과 실제 영향이 달랐던 사례 (docs/DATA-AI-STRATEGY.md 검토 2)."""
+        resolution = self.conn.get_resolution("202609-N00005")
         assert resolution is not None
         assert "EQUIPMENT_AUDIT_LOG" in resolution.actual_affected_tables
 

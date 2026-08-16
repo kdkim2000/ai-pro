@@ -348,7 +348,7 @@ graph TB
    코드베이스 검색으로만 발견 가능하다. `tests/test_connectors.py`의
    `test_hidden_dependency_not_visible_via_oracle_dictionary_alone` /
    `test_hidden_dependency_is_discoverable_via_code_search`가 이 성질을 고정한다.
-3. 이 둘을 하나의 서사로 연결 — `CR-2609-005`의 `CRResolution`은 "사전 분석 단계에서는
+3. 이 둘을 하나의 서사로 연결 — `202609-N00005`의 `CRResolution`은 "사전 분석 단계에서는
    `EQUIPMENT_STATUS_LOG`만 예상했으나 실제로는 `EQUIPMENT_AUDIT_LOG`도 영향받았다"는
    근접 실패(near-miss) 사례로 기록되어, Pain Point P1(구조적 누락)의 축소판이자 P5·P7이
    재현해야 할 목표 시나리오가 된다.
@@ -587,13 +587,52 @@ override)는 이번 결정으로 제거하고, 대신 실시간 파이프라인 
 **PoC 반영**: Mock 환경(`GitHubMockConnector`)은 `search_code`·`get_file_contents`·
 `search_repositories`·`list_commits`·`get_commit` 5개 메서드로 재설계했다(실제 MCP
 tool 5개에 1:1 대응). `data/mock/commits.json`을 신규 추가해 `list_commits`/
-`get_commit`이 실제로 값을 반환하도록 했다 — `CR-2609-005`의 커밋은 `repos:
+`get_commit`이 실제로 값을 반환하도록 했다 — `202609-N00005`의 커밋은 `repos:
 ["repo-client-pb", "repo-desktop-cpp"]`로 두 저장소에 걸쳐 있어, "사전 분석에서
 예상 못한 영향이 실제 커밋의 변경 파일 목록에서도 나타난다"는 것을 고정 테스트로
 증명한다.
 
 **근거**: 사용자 문제 제기(2026-08-16), 실제 사내 참조 문서("GitHub MCP Tools — AI
 활용 가이드", 2026-08-16 확인), `docs/DATA-AI-STRATEGY.md` 5차 검토.
+
+### AD-020. 두드림 CR 스키마 확정 — 20개 필드 전체 반영
+
+**맥락**: `CRInfo`는 P1 이후 줄곧 `cr_id`·`title`·`description`·`cr_type`·`status`·
+`requester`·`assignee`·`created_at` 8개 필드만 가진, 검증되지 않은 최소 스키마였다
+(`docs/DATA-GUIDE.md` §1이 "⚠️ 확인 필요"로 표시해 뒀던 상태). 사용자가 두드림이 실제로
+관리하는 20개 필드 전체와 요청ID 채번 규칙(`YYYYMM-N` + 5자리 시리얼)을 확정해줬다 —
+Confluence(AD-017)·GitHub(AD-019) MCP 계약 확정과 같은 성격의 갱신이다.
+
+| 선택지 | 장점 | 단점 |
+|:---|:---|:---|
+| A. 8개 필드 최소 스키마 유지, 새 필드는 `metadata: dict`로만 흡수 | 모델 변경 최소 | 화면ID·시스템·조치계획 등은 영향도 분석·리포트 생성(P5·P6)에서 **1급 필드로 조회해야 하는 값**이다 — dict에 묻어두면 타입 안전성·자동완성을 잃고, "확인된 실제 스키마"라는 이번 확정의 의미도 퇴색한다 |
+| **B. `CRInfo`를 20개 필드 전체로 확장, 원본 필드 순서를 그대로 따름** (채택) | 두드림 원본과 1:1 대응이 명확해 실 연동 시 매핑 오류 위험이 최소화됨. `screen_id`·`system_name` 등은 P5 영향도 분석에서 "이 CR이 어느 시스템의 어느 화면에 속하는가"라는 스코핑 신호로 직접 활용 가능(AD-018의 저장소 스코핑과 같은 종류의 신호) | 목업 36건·`cr_resolutions.json` 10건·테스트를 전부 재작성해야 함(1회성 비용) |
+
+**결정**: **B**. `src/models/cr.py::CRInfo`를 20개 필드로 확장했다 — 기존 8개 필드 중
+`created_at`만 실제로는 존재하지 않는 개념이었음이 드러나 폐기하고(두드림에는 그 대신
+`msp_registered_at`·`requested_at`·`received_at`·`resolved_at` 4개의 서로 다른
+시각이 있었다), 나머지는 그대로 유지하며 12개 필드(`system_name`·`subsystem_name`·
+`screen_id`·`screen_name`·`action_plan`·`action_result`·`msp_registered_at`·
+`requester_dept`·`requested_at`·`received_at`·`pi_assignee`·`ci_assignee`)를
+신규 추가했다.
+
+**부수 효과 — `cr_type`(요청유형)에 대한 1차 가정이 틀렸다**: `docs/DATA-GUIDE.md` 1차
+설계는 "두드림 원본에 `cr_type`과 동일한 필드가 없을 가능성이 높다"고 가정하고 제목·설명
+키워드 기반 파생 규칙을 준비해 뒀다. 이번 확정으로 "요청유형"이 **원본에 실제로 존재하는
+필드**임이 드러나 그 파생 규칙은 불필요해졌다 — Confluence의 "REST일 것"이라는 1차
+가정이 틀렸던 것과 같은 종류의, 검증 없이 가정하는 것의 위험을 다시 보여준 사례다.
+
+**`get_recent_crs`의 정렬 기준 변경**: 폐기된 `created_at` 대신 `received_at`(접수일시)로
+정렬한다 — 메서드명("최근 N일 이내 **접수된** CR")과 정확히 일치하는 필드가 이번에
+처음 생겼다.
+
+**요청ID 형식 변경 반영**: 기존 목업의 `CR-YYMM-NNN` 형식(예: `CR-2607-001`)을 확정된
+`YYYYMM-N00000` 형식(예: `202607-N00001`)으로 전면 교체했다 — `cr_history.json`
+36건·`cr_resolutions.json` 10건·`commits.json`의 커밋 메시지·테스트·이 문서를 포함한
+활성 설계 문서 전체에 일관 반영했다(단, 과거 작업이력 로그(`docs/work-history/*.md`)는
+당시 사용하던 ID 표기를 그대로 둔다 — 그 시점의 기록이라는 성격 때문).
+
+**근거**: 사용자 제공 확정 필드 목록(2026-08-16).
 
 ---
 
@@ -662,6 +701,7 @@ sequenceDiagram
 | 100개 저장소 전량을 주기적으로 배치 재임베딩(신선도 무시) | 60명·일 수십 PR 규모에서 신선도 보장 불가 — 스코핑 우선 + BM25 주력 + 라이브 재검증으로 대체(AD-018), 이후 AD-019로 코드는 사전 색인 자체를 생략 |
 | GitHub 코드를 로컬에 사전 색인(AD-018 절충안) | 100개 저장소·2만 화면 규모에서 다운로드·인덱싱 구성 자체가 비효율적(사용자 지적) — GitHub MCP 실시간 조회 + 자체 2단계 재순위화로 대체(AD-019) |
 | GitHub `search_code` 결과를 그대로 최종 응답에 사용 | 제한사항 2번("단순 API 호출 결과 그대로 사용") 정면 저촉 — 자체 BM25/Dense/RRF/Reranker 재순위화 단계 필수(AD-019) |
+| `CRInfo`를 8개 필드 최소 스키마로 유지, 신규 필드는 `metadata: dict`로 흡수 | 화면ID·시스템 등은 P5·P6에서 1급 필드로 쓰여야 함 — dict에 묻으면 타입 안전성 상실(AD-020) |
 
 ---
 
@@ -682,6 +722,7 @@ sequenceDiagram
 | IR-002 GitHub 연계 | AD-018(고빈도 변경 코드베이스 문제 제기) → **AD-019(사전 색인 생략, GitHub MCP 실시간 조회 + 자체 2단계 재순위화로 대체)** |
 | C6·C7·C8 (코드 소스 한정) | **AD-019** — 사전 색인이 아니라 라이브 후보에 자체 BM25/Dense/RRF/Reranker 적용 |
 | C15 골든셋 (Ground Truth 역추적) | **AD-019** — `list_commits`/`get_commit`을 DATA-GUIDE §5에 직접 사용 |
+| FR-001 CR 접수·유형 판별, DR-004 CR 30건 이상 | **AD-020(두드림 CR 스키마 20개 필드 확정)** |
 
 ---
 
@@ -695,6 +736,7 @@ sequenceDiagram
 | v0.4 | 2026-08-16 | 김경덕 | 실제 사내 참조 문서(Confluence MCP Tools 가이드) 확인 후 AD-017 추가 — Confluence는 REST가 아니라 MCP 전용(13개 tool 중 4개 채택), 참조 문서 §4.1의 RAG 동기화 절차를 그대로 채택. ADR 16건 → 17건 |
 | v0.5 | 2026-08-16 | 김경덕 | 사용자 문제 제기(100여 개 저장소·60명·일 수십 PR 규모에서 RAG 신선도 문제) 반영, AD-018 추가 — 코드 소스에 한해 스코핑 우선·BM25 주력·상위 후보 라이브 재검증의 계층화 전략 채택. ADR 17건 → 18건 |
 | v0.6 | 2026-08-16 | 김경덕 | 사용자 재문제제기("100개 저장소 전체 다운로드는 비효율적, GitHub MCP 활용 검토") + 실제 사내 참조 문서("GitHub MCP Tools 가이드") 확인 후 AD-019 추가 — GitHub 코드는 사전 색인을 생략하고 GitHub MCP(`search_code`/`get_file_contents` 등)를 실시간 조회한 후보에 자체 BM25/Dense/RRF/Reranker를 재적용하는 2단계 파이프라인으로 전환. `GitHubConnector` 인터페이스 전면 교체(5개 메서드, 실제 MCP tool 1:1 대응). ADR 18건 → 19건 |
+| v0.7 | 2026-08-16 | 김경덕 | 사용자가 두드림 CR 스키마 20개 필드 전체와 요청ID 채번 규칙(`YYYYMM-N00000`)을 확정 — AD-020 추가. `CRInfo`를 8개→20개 필드로 확장, `cr_history.json`·`cr_resolutions.json`·`commits.json`의 CR ID를 신 형식으로 전면 교체. ADR 19건 → 20건 |
 
 ## 10. 참고 문서
 

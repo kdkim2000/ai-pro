@@ -37,42 +37,49 @@
 
 ## 1. 두드림 → `cr_history.json`
 
-### 대상 스키마 (`src/models/cr.py::CRInfo`)
+> **2026-08-16 전면 재작성 — 필드 확정.** 사용자가 두드림이 실제로 관리하는 20개
+> 필드 전체와 요청ID 채번 규칙을 확정해줬다. Confluence·GitHub MCP 계약 확정과 동일한
+> 성격의 갱신이다 — 아래는 더 이상 "가정"·"템플릿"이 아니라 **확정된 스키마**다.
 
-| 필드 | 타입 | 설명 |
-|---|---|---|
-| `cr_id` | str | CR 고유 식별자 |
-| `title` | str | 제목 |
-| `description` | str | 설명 |
-| `cr_type` | `new_dev`\|`feature_change`\|`db_change` | 3분류 — **두드림 원본에 동일 필드가 없을 가능성이 높다** |
-| `status` | str | 처리 상태 |
-| `requester` | str | 요청자 |
-| `assignee` | str \| null | 담당자 |
-| `created_at` | str (`YYYY-MM-DD`) | 접수일 |
+### 요청ID(cr_id) 채번 규칙
 
-### 수집 절차 (템플릿 — 실제 API 경로는 확인 필요)
+`YYYYMM` (6자리) + `-N` + 시리얼(5자리 zero-padded). 예: `202607-N00001`. 시리얼은
+두드림 전체 시스템 기준으로 매월 새로 시작하는 일련번호다 — 본 과제의 표본(월 12건)은
+실제 두드림의 월간 발생량(과제계획서 기준 연 약 2,615건 ≈ 월 218건)에서 추린 대표
+표본이므로, 실 연동 시 시리얼 값 자체가 연속적이지 않을 수 있다.
+
+### 대상 스키마 (`src/models/cr.py::CRInfo`, 20개 필드)
+
+| 필드(원본 두드림 필드명) | 우리 스키마 필드 | 타입 | 설명 |
+|---|---|---|---|
+| 요청ID | `cr_id` | str | `YYYYMM-N00000` 형식 |
+| 시스템 | `system_name` | str | 예: 자재관리시스템 |
+| 서브시스템 | `subsystem_name` | str | 예: 자재입출고관리 |
+| 화면ID | `screen_id` | str | 예: `MAT-1001` |
+| 화면명 | `screen_name` | str | 예: 자재 입출고 현황 조회 |
+| 요청제목 | `title` | str | |
+| 요청내용 | `description` | str | |
+| 조치계획 | `action_plan` | str \| null | 접수 상태에서는 아직 없음(null) |
+| 조치결과 | `action_result` | str \| null | 완료 상태에서만 채워짐 |
+| 요청상태 | `status` | str | 접수 / 진행중 / 완료 |
+| 요청유형 | `cr_type` | `new_dev`\|`feature_change`\|`db_change` | **두드림 원본에 실제로 존재하는 필드였다** — 1차 설계 때 "파생 규칙이 필요할 것"으로 가정했던 것은 틀린 전제였다 |
+| MSP등록일시 | `msp_registered_at` | str (ISO 8601) | 외부 포털(MSP) 최초 등록 시각 |
+| 신청자 | `requester` | str | 개인정보 마스킹 대상(SR-001) |
+| 신청부서 | `requester_dept` | str | |
+| 요청일시 | `requested_at` | str (ISO 8601) | 두드림 정식 요청 제출 시각 |
+| 접수일시 | `received_at` | str (ISO 8601) | 담당팀 접수 시각 — `get_recent_crs`의 정렬 기준 |
+| 담당자 | `assignee` | str \| null | 접수 상태에서는 아직 없음(null) |
+| PI담당자 | `pi_assignee` | str \| null | |
+| CI담당자 | `ci_assignee` | str \| null | |
+| 조치완료일시 | `resolved_at` | str (ISO 8601) \| null | 완료 상태에서만 채워짐 |
+
+### 수집 절차
 
 1. 두드림 API 또는 읽기 전용 DB 뷰에서 최근 N개월 CR 목록을 조회한다. 예시:
    `GET /api/v1/change-requests?since=2026-01-01&status=all`
-2. 아래 매핑표로 필드를 변환한다.
-3. `cr_type`이 원본에 없으면 **제목·설명 키워드 규칙 또는 담당자 확인**으로 라벨링한다
-   (예: "신규 개발"·"화면 개발" 포함 → `new_dev`, "변경"·"수정" → `feature_change`,
-   "컬럼"·"테이블"·"스키마" 포함 → `db_change`). 이 규칙 자체가 완벽하지 않으므로,
-   라벨링 결과를 표본 검수한다.
-4. `data/real/cr_history.json`으로 저장한다.
-
-### 필드 매핑표 (예시 — ⚠️ 두드림 실제 필드명으로 교체 필요)
-
-| 두드림 원본 필드(가정) | → | 우리 스키마 필드 | 확인 필요 여부 |
-|---|---|---|---|
-| `reqId` | → | `cr_id` | ⚠️ 확인 필요 |
-| `reqTitle` | → | `title` | ⚠️ 확인 필요 |
-| `reqDesc` | → | `description` | ⚠️ 확인 필요 |
-| (원본에 없음) | → | `cr_type` | ⚠️ 파생 규칙 필요 (위 3번 참조) |
-| `reqStatus` | → | `status` | ⚠️ 확인 필요 |
-| `reqUserName` | → | `requester` | ⚠️ 확인 필요, 개인정보 마스킹 대상 |
-| `assigneeName` | → | `assignee` | ⚠️ 확인 필요 |
-| `reqDate` | → | `created_at` | ISO 날짜로 변환 |
+2. 위 매핑표대로 필드를 그대로 옮긴다 — `cr_type`은 이제 파생이 아니라 원본 "요청유형"
+   필드를 직접 사용한다.
+3. `data/real/cr_history.json`으로 저장한다.
 
 ### 검증
 
@@ -393,10 +400,10 @@ print(f\"{len(schema['tables'])}개 테이블, 그중 문서화된 관계가 있
 ### 수집 절차 — 두드림이 아니라 Git 커밋 이력에서 역추적한다
 
 두드림은 이 정보를 관리하지 않는다. 대신 커밋 메시지·PR 제목에 CR ID가 언급되는 관행
-(예: `"CR-2609-001: 원산지코드 컬럼 추가"`)을 활용해 역으로 구성한다.
+(예: `"202609-N00001: 원산지코드 컬럼 추가"`)을 활용해 역으로 구성한다.
 
 1. GitHub Enterprise에서 완료된 CR ID를 커밋 메시지/PR 제목으로 검색한다:
-   `GET /search/commits?q=repo:{owner}/{repo}+"CR-2609-001"`
+   `GET /search/commits?q=repo:{owner}/{repo}+"202609-N00001"`
 2. 매칭된 커밋들의 diff에서 변경된 파일 경로를 추출한다.
 3. 파일 경로 → 코드 내 SQL/ORM 참조를 정적 분석해 실제로 접근한 테이블명을 뽑는다
    (완전 자동화가 어려우면 표본 검수로 보완한다 — 상류 저장소가 `programs` 필드를

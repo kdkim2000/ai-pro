@@ -17,30 +17,38 @@ from src.models import (
 )
 
 
-def test_cr_info_requires_core_fields():
-    cr = CRInfo(
-        cr_id="CR-0001",
+def _cr_kwargs(**overrides):
+    base = dict(
+        cr_id="202607-N00001",
+        system_name="자재관리시스템",
+        subsystem_name="자재입출고관리",
+        screen_id="MAT-1001",
+        screen_name="자재 입출고 현황 조회",
         title="자재 입출고 현황 조회 화면 신규 개발",
         description="자재 입출고 현황을 조회할 수 있는 화면이 필요함",
         cr_type=CRType.NEW_DEV,
+        msp_registered_at="2026-07-01T08:30:00",
         requester="김철수",
-        created_at="2026-07-01",
+        requester_dept="생산관리팀",
+        requested_at="2026-07-01T09:15:00",
+        received_at="2026-07-01T13:00:00",
     )
+    base.update(overrides)
+    return base
+
+
+def test_cr_info_requires_core_fields():
+    cr = CRInfo(**_cr_kwargs())
     assert cr.status == "접수"
     assert cr.assignee is None
+    assert cr.action_plan is None
+    assert cr.resolved_at is None
     assert cr.cr_type is CRType.NEW_DEV
 
 
 def test_cr_info_rejects_unknown_cr_type():
     with pytest.raises(ValidationError):
-        CRInfo(
-            cr_id="CR-0002",
-            title="x",
-            description="x",
-            cr_type="invalid_type",
-            requester="x",
-            created_at="2026-07-01",
-        )
+        CRInfo(**_cr_kwargs(cr_id="202607-N00002", cr_type="invalid_type"))
 
 
 def test_search_hit_rank_must_be_positive():
@@ -118,7 +126,7 @@ def test_cr_resolution_defaults_are_empty():
 
 def test_cr_resolution_captures_ground_truth():
     resolution = CRResolution(
-        cr_id="CR-2609-005",
+        cr_id="202609-N00005",
         actual_affected_tables=["EQUIPMENT_STATUS_LOG", "EQUIPMENT_AUDIT_LOG"],
         actual_affected_programs=["EquipmentMonitor"],
         commit_refs=["d0e1f2a"],

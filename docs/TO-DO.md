@@ -266,7 +266,7 @@ P0 → P1 → P2 → P3 ─┐
     두드림에는 없는 "실제 영향" Ground Truth (PRD `DR-007`). `QR-001`·`PR-002` 실측의 기준선
   - `EQUIPMENT_AUDIT_LOG`를 FK 없이 추가 — Oracle 딕셔너리 조회만으로는 안 보이고 코드
     검색으로만 발견되는 "숨은 의존성" 픽스처 (`ARCHITECTURE.md` AD-013)
-  - 이 둘을 `CR-2609-005` 하나의 서사로 연결(사전 분석 예상과 실제 영향이 달랐던 근접 실패 사례)
+  - 이 둘을 `202609-N00005` 하나의 서사로 연결(사전 분석 예상과 실제 영향이 달랐던 근접 실패 사례)
   - 검증 테스트 4건 추가, 전체 37개 테스트 통과
 - [x] **(2차 재검토, 2026-08-16) 실제 운영 환경 반영 — 사용자 제공 정보 기반 전면 재설계**.
   실 운영은 폴리글랏 ~100개 저장소(X-Platform·Spring 1.0 Java·SpringBoot·C++Builder·
@@ -461,7 +461,7 @@ P0 → P1 → P2 → P3 ─┐
     | `dense-favorable` | 질의·정답의 표현이 다름(동의어·바꿔쓰기) |
     | `rerank-critical` | 상위 후보들이 서로 매우 유사해 재정렬이 필요 |
 
-  - [ ] `CR-2609-005`(숨은 의존성 `EQUIPMENT_AUDIT_LOG`, `data/mock/cr_resolutions.json`)를
+  - [ ] `202609-N00005`(숨은 의존성 `EQUIPMENT_AUDIT_LOG`, `data/mock/cr_resolutions.json`)를
         Skill 2(영향도 분석)의 **필수 골든 케이스**로 포함 — Oracle 딕셔너리 단독 조회로는
         놓치고 코드 검색을 병행해야 잡히는 사례를 실제로 통과하는지가 C9의 진짜 DoD
 - [ ] **검색 Ablation 측정** — `eval/retrieval_ablation.py`

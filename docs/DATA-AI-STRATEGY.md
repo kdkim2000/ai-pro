@@ -35,7 +35,7 @@ QR-002 채택률) 중 **QR-001과 PR-002 둘 다 "과거 CR이 실제로 무엇�
 ### 방향
 
 두드림 자체에는 없지만, **GitHub의 커밋/PR 이력에 CR ID가 참조된다**면(예: 커밋 메시지
-`"CR-2609-001: 원산지코드 컬럼 추가"`) 그 커밋의 diff가 "실제 영향"의 근사 정답이 된다.
+`"202609-N00001: 원산지코드 컬럼 추가"`) 그 커밋의 diff가 "실제 영향"의 근사 정답이 된다.
 이것이 두드림과 GitHub 두 소스를 **연계**해야 하는 이유이며, 지금까지 두 커넥터를 독립적으로만
 다뤘던 설계의 공백이다.
 
@@ -129,7 +129,7 @@ LLM")와 모순된다 — 코드베이스 검색이 필요한 이유는 **Oracle
 1. **`src/models/resolution.py`(신규)**: `CRResolution` — `cr_id`, `actual_affected_tables`,
    `actual_affected_programs`, `commit_refs`, `notes`.
 2. **`data/mock/cr_resolutions.json`(신규)**: 완료된 CR 10건에 대한 실제 영향 이력. 그중
-   `CR-2609-005`는 "숨은 의존성을 사후에 발견한" 사례로 서술해, 검토 1과 검토 2를 하나의
+   `202609-N00005`는 "숨은 의존성을 사후에 발견한" 사례로 서술해, 검토 1과 검토 2를 하나의
    구체적 스토리로 연결했다.
 3. **`DoodreamConnector.get_resolution(cr_id)`(신규 인터페이스 메서드)** + Mock 구현체.
 4. **`data/mock/oracle_ddl.sql`·`oracle_schema.json`에 `EQUIPMENT_AUDIT_LOG` 추가** — FK
@@ -137,7 +137,7 @@ LLM")와 모순된다 — 코드베이스 검색이 필요한 이유는 **Oracle
    조회만으로는 존재가 드러나지 않는다.**
 5. **`data/mock/codebase/equipment/monitor.py`에 `log_status_change_audit()` 추가** — 이
    테이블에 실제로 쓰기를 하는 코드. 코드 검색으로는 발견된다.
-6. **`data/mock/cr_history.json`의 `CR-2609-005` 상태를 `진행중` → `완료`로 수정** — 실제
+6. **`data/mock/cr_history.json`의 `202609-N00005` 상태를 `진행중` → `완료`로 수정** — 실제
    영향 이력을 가지려면 완료 상태여야 논리적으로 맞다.
 7. **테스트 2건 추가** (`tests/test_connectors.py`) — 이 "숨은 의존성"이 실제로 코드 수준에서
    재현됨을 고정한다:
@@ -533,7 +533,7 @@ Confluence 문서는 기존 배치 사전 색인 그대로(AD-017 그대로 유�
   메서드로 교체(실제 MCP tool 1:1 대응). 기존 `list_files`/`read_file`/`list_repos`
   폐기.
 - `src/connectors/mock/github_mock.py`: 전면 재작성. `data/mock/commits.json` 신규
-  (커밋 이력 픽스처 — CR-2609-005 커밋이 `repo-client-pb`·`repo-desktop-cpp` 두
+  (커밋 이력 픽스처 — 202609-N00005 커밋이 `repo-client-pb`·`repo-desktop-cpp` 두
   저장소에 걸쳐 있어 "숨은 의존성이 커밋 파일 목록에서도 드러난다"는 것을 고정).
 - `tests/test_connectors.py`: GitHub 테스트 재작성(9건) — 스코핑·라이브 조회·커밋
   역추적 검증 포함. 전체 **54개 테스트 통과**.
