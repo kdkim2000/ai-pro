@@ -133,7 +133,7 @@ E2E 7단계 파이프라인을 구현한다.
 |:---|:---|:---|:---|:---|
 | IR-001 | CR 접수·이력 연계 | 두드림 (요청관리 시스템) | REST 또는 DB 직접 조회 | PoC는 Mock |
 | IR-002 | 코드베이스 검색 연계 | GitHub Enterprise (X-Platform·Spring 1.0 Java·SpringBoot·C++Builder·Entera·PowerBuilder·.NET·ASP 등 폴리글랏 ~100개 저장소, Git 미사용 시스템 제외) | REST + PAT | PoC는 대표 저장소 표본(6개) Mock |
-| IR-003 | 개발·운영 문서 연계 | Confluence | REST + API Token | PoC는 Mock |
+| IR-003 | 개발·운영 문서 연계 | Confluence (운영 매뉴얼 포함 약 1000페이지) | **REST 아님 — Confluence MCP 전용**(`mcp__confluence-mcp__*` 13개 tool 중 4개: searchContent/getPageByID/getChild/getSpaceInfoAll, CQL 기반). 확정(2026-08-16) | PoC는 Mock, 실제 tool 계약 반영(`docs/DATA-GUIDE.md` §3) |
 | IR-004 | 딕셔너리 메타데이터 연계 | Oracle(ExaData 통합 DB, 약 2만 테이블) — **직접 접속 불가, 별도 프로젝트가 구축할 메타데이터 API/MCP 경유만 가능**(확정, 2026-08-16). **물리적 FK 미사용**이라 `ALL_CONSTRAINTS` 조회로는 관계를 알 수 없음 | 본 과제는 그 API가 반환할 **데이터 스키마 계약**(`docs/DATA-GUIDE.md` §4)만 정의·소비. 관계는 명명 규칙+코드 증거로 추론 | PoC는 Mock(도메인 15종+노이즈 9종 표본) |
 | IR-005 | LLM Provider 인터페이스 | Mock / 사내 AI Pro / OpenAI / Claude | 추상 인터페이스, 교체 가능 | Mock으로 완주 후 실키 주입 |
 | IR-006 | 분석 API | 프론트엔드 | FastAPI REST | CR 접수·분석 실행·상태 조회·HITL 승인/반려 |

@@ -239,10 +239,17 @@ P0 → P1 → P2 → P3 ─┐
   - `docs/PRD.md`(CO-009·CO-010 신규, IR-002·IR-004·FR-008 개정, 요구사항 56건),
     `docs/ARCHITECTURE.md`(AD-014·015·016 신규, ADR 16건), `docs/DATA-GUIDE.md`,
     `CLAUDE.md`에 반영
-  - **사용자 확정(2026-08-16)**: Confluence MCP는 이 세션 접속 불가(대신 실제 예시 페이지
-    기반 목업 반영 지시받음) / Oracle API는 별도 프로젝트 구축, 본 과제는 데이터 스키마
-    계약만 정의. `docs/DATA-GUIDE.md` §4를 API 계약 명세로 공식화. 상세는
-    `docs/DATA-AI-STRATEGY.md` "사용자 확정 사항" 절
+  - **사용자 확정(2026-08-16)**: Oracle API는 별도 프로젝트 구축, 본 과제는 데이터
+    스키마 계약만 정의 → `docs/DATA-GUIDE.md` §4를 API 계약 명세로 공식화(엔드포인트
+    3개, 요청/응답 스키마 명시)
+  - **(3차) Confluence 실제 MCP 계약 반영**: 사용자가 제공한 실제 사내 위키 문서
+    ("Confluence MCP Tools — AI 활용 가이드")를 확인한 결과, **1차 설계(REST API)가
+    틀린 전제였음이 드러남** — 사내 규정상 MCP 전용(직접 REST 호출 금지). 13개 tool
+    중 RAG 동기화에 쓰이는 4개(`searchContent`/`getPageByID`/`getChild`/
+    `getSpaceInfoAll`)로 `ConfluenceConnector` 전면 재설계. 참조 문서 §4.1의 배치
+    동기화 절차를 그대로 채택(P2 설계를 바꾸지 않고 검증함). `data/mock/confluence/
+    _metadata.json` 신규(버전·이력·스페이스·라벨), 노이즈 문서 2건(인사·재무) 추가.
+    `ARCHITECTURE.md` AD-017 신규(ADR 17건). 테스트 8건 추가, 전체 51개 통과
 
 **DoD**: 4개 커넥터 모두 목업 데이터를 조회하는 테스트 통과. 실제 시스템 어댑터는 인터페이스만 존재해도 됨
 → **충족**: `tests/test_connectors.py`(21개) + `tests/test_models.py`(6개), 전체 30개 테스트 통과
@@ -563,7 +570,7 @@ P0 → P1 → P2 → P3 ─┐
 | LLM 키 미확보 | E2E 검증 불가 | Provider 추상화의 Mock으로 파이프라인을 완주시키고, 키 확보 시 교체만으로 실측 |
 | **Java AST 파서 사내망 미설치**(`javalang`/`tree-sitter-java`) | C5 핵심 청킹 전략 무력화 | P2 착수 시 최우선 검증. 실패 시 Java도 구조적 fallback으로 강등 — "AST 청킹 가능 언어가 사실상 없다"는 발견 자체를 결과보고서에 정직하게 기재 |
 | **Oracle 메타데이터 API/MCP가 아직 없음**(간접 접근 전제, CO-010) — **확정: 별도 프로젝트가 구축** | Skill 2가 소비할 실제 인터페이스가 부재 — PoC는 Mock으로 대체 가능하나 사내망 실측 단계에서 병목 | 본 과제는 `docs/DATA-GUIDE.md` §4의 **API 계약 명세**(엔드포인트·요청/응답 스키마)를 산출물로 인도. 실제 구축은 별도 프로젝트 담당(2026-08-16 확정) |
-| Confluence MCP는 이 세션 내 접속 불가 — **확정** | P2~P7이 순수 목업으로 검증 | CO-005 유지. 다만 사용자가 제공한 실제 Confluence 예시 페이지 내용을 목업 설계에 반영(2026-08-16 확정, 반영 작업 진행 중) |
+| Confluence MCP는 이 세션 내 접속 불가 — **확정** | P2~P7이 순수 목업으로 검증 | CO-005 유지. 실제 사내 참조 문서(Confluence MCP Tools 가이드)를 확인해 목업을 REST가 아닌 실제 MCP tool 계약(searchContent/getPageByID/getChild/getSpaceInfoAll)으로 재설계 완료(2026-08-16) |
 
 ---
 

@@ -67,15 +67,37 @@ class GitHubConnector(ABC):
 
 
 class ConfluenceConnector(ABC):
-    """Confluence — 개발/운영 문서·매뉴얼 (PRD IR-003)."""
+    """Confluence — 실제로는 REST API가 아니라 **Confluence MCP**(`mcp__confluence-mcp__`
+    접두사, 13개 tool)로만 접근한다("MCP 전용: 직접 REST API 호출 금지" — 사내 참조
+    가이드 §5). 본 인터페이스는 그 13개 중 **RAG 동기화에 실제로 쓰이는 4개**만 반영한다
+    (사내 가이드 §4.1 "RAG 동기화" 패턴과 1:1 대응, PRD IR-003).
+
+    실 구현체는 REST 클라이언트가 아니라 **MCP 클라이언트**(stdio/SSE로 confluence-mcp
+    서버를 호출)가 된다 — Connector 추상화가 "REST냐 MCP냐"까지 숨기는 지점이다
+    (원칙 P5). Rate limit(동시 5개 권장, 429 시 backoff)은 실 구현체의 책임이다.
+    """
 
     @abstractmethod
-    def search_docs(self, query: str, space_key: str | None = None, top_k: int = 10) -> list[dict[str, Any]]:
-        """키워드로 문서 검색. 각 항목은 {title, content, space_key} 형태."""
+    def search_content(self, cql: str, limit: int = 25, start: int = 0) -> list[dict[str, Any]]:
+        """CQL(Confluence Query Language) 검색. `mcp__confluence-mcp__searchContent`에
+        대응. 예: `"space = 'PROD-DEV' AND lastmodified > now('-30d')"`.
+        각 항목은 {id, title, space_key, last_modified} 형태(본문 미포함 — get_page_by_id로 별도 조회)."""
 
     @abstractmethod
-    def list_pages(self, space_key: str | None = None) -> list[str]:
-        """전체 색인 대상 문서 제목 목록 (P2 초기 인덱싱용)."""
+    def get_page_by_id(
+        self, page_id: str, expand: str = "body.storage,history,space,version"
+    ) -> dict[str, Any] | None:
+        """단일 페이지 조회. `mcp__confluence-mcp__getPageByID`에 대응. 응답에
+        {id, title, space_key, version, body_html, created_by, created_date} 포함."""
+
+    @abstractmethod
+    def get_child(self, page_id: str, limit: int = 25, start: int = 0) -> list[dict[str, Any]]:
+        """하위 페이지 목록. `mcp__confluence-mcp__getChild`에 대응. 트리 구조 탐색용."""
+
+    @abstractmethod
+    def get_space_info_all(self, limit: int = 10, start: int = 0) -> list[dict[str, Any]]:
+        """전체 스페이스 목록. `mcp__confluence-mcp__getSpaceInfoAll`에 대응.
+        RAG 동기화 1단계(동기화 대상 스페이스 확인)에서 사용."""
 
 
 class OracleConnector(ABC):

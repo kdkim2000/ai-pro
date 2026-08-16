@@ -118,16 +118,58 @@ class TestGitHubMockConnector:
 
 
 class TestConfluenceMockConnector:
+    """실제 Confluence MCP 13개 tool 중 RAG 동기화(§4.1)에 쓰이는 4개만 반영한다.
+    CQL은 사내 참조 가이드에서 관측된 사용 패턴의 부분집합을 지원한다."""
+
     def setup_method(self):
         self.conn = ConfluenceMockConnector()
 
-    def test_search_docs_finds_known_keyword(self):
-        hits = self.conn.search_docs("공정코드")
-        assert len(hits) > 0
+    def test_search_content_filters_by_space(self):
+        hits = self.conn.search_content("type = page AND space = 'PROD-DEV'")
+        titles = {h["title"] for h in hits}
+        assert "자재관리_화면_개발_가이드" in titles
+        assert "인사_휴가_신청_매뉴얼" not in titles  # 다른 스페이스(HR-OPS)라 제외
 
-    def test_list_pages_returns_markdown_titles(self):
-        pages = self.conn.list_pages()
-        assert len(pages) >= 3
+    def test_search_content_filters_by_title_keyword(self):
+        hits = self.conn.search_content("type = page AND title ~ '공정코드'")
+        assert len(hits) > 0
+        assert any("생산계획" in h["title"] for h in hits)
+
+    def test_search_content_recent_changes_excludes_noise_docs(self):
+        """§4.1 RAG 동기화 패턴: 최근 변경분만 동기화. 노이즈 문서(HR·재무)는
+        last_modified가 오래되어 자연스럽게 제외된다(docs/DATA-AI-STRATEGY.md 검토 6)."""
+        hits = self.conn.search_content(
+            "type = page AND lastmodified > now('-30d') ORDER BY lastmodified DESC"
+        )
+        titles = [h["title"] for h in hits]
+        assert "인사_휴가_신청_매뉴얼" not in titles
+        assert "자재관리_화면_개발_가이드" in titles
+        # ORDER BY lastmodified DESC 확인
+        assert titles == sorted(
+            titles, key=lambda t: self.conn._metadata[t]["last_modified"], reverse=True
+        )
+
+    def test_search_content_filters_by_label(self):
+        hits = self.conn.search_content("label = quality")
+        assert any(h["title"] == "품질검사_설비관리_운영_매뉴얼" for h in hits)
+
+    def test_get_page_by_id_returns_full_content(self):
+        page = self.conn.get_page_by_id("1001")
+        assert page is not None
+        assert page["title"] == "자재관리_화면_개발_가이드"
+        assert "MATERIAL_MASTER" in page["body_html"]
+        assert page["version"] == 3
+
+    def test_get_page_by_id_unknown_returns_none(self):
+        assert self.conn.get_page_by_id("9999") is None
+
+    def test_get_space_info_all_lists_all_spaces_including_noise(self):
+        """실제 getSpaceInfoAll처럼 사용자 권한과 무관하게 모든 스페이스를 반환한다."""
+        spaces = {s["key"] for s in self.conn.get_space_info_all(limit=10)}
+        assert {"PROD-DEV", "HR-OPS", "FIN-OPS"}.issubset(spaces)
+
+    def test_get_child_returns_empty_for_flat_mock(self):
+        assert self.conn.get_child("1001") == []
 
 
 class TestOracleMockConnector:

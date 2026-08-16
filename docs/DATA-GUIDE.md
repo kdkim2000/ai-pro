@@ -155,47 +155,90 @@ for p in pathlib.Path('data/real/codebase').rglob('*.java'):
 
 ---
 
-## 3. Confluence → `confluence/*.md`
+## 3. Confluence → `confluence/*.md` + `_metadata.json`
 
-> 실제 Confluence는 운영 매뉴얼 포함 약 1000페이지다. 전체를 미리 색인하는 것은
-> 비현실적이며(§ 대상 구조 이하 참조), 두 가지 수집 방식이 있다: **(a) REST API로
-> 일괄 export**(아래 절차) 또는 **(b) Confluence MCP로 필요할 때마다 온디맨드 조회**.
-> 후자가 가용하면(사용자 환경에 Confluence MCP가 이미 연결되어 있음) 사전 일괄
-> 색인 없이 검색 시점에 실시간 조회하는 구조로 전환할 수 있다 — 이 경우 P2의 사전
-> 색인 대상에서 Confluence를 빼고 P3/P5가 MCP를 직접 호출하도록 설계가 바뀐다. **이
-> 개발 세션 자체에서 Confluence MCP를 지금 쓸 수 있는지는 확인되지 않았다**
-> (`docs/DATA-AI-STRATEGY.md` "전제로 삼은 가정" 참조, CO-005가 유지된다고 가정하고
-> 아래는 목업/일괄 export 절차로 작성했다).
+> **2026-08-16 전면 재작성**: 사용자 확인 결과 이 개발 세션은 Confluence MCP에
+> 접속할 수 없다(CO-005 유지). 대신 사용자가 제공한 실제 사내 참조 문서("Confluence
+> MCP Tools — AI 활용 가이드", ProjectView 위키)를 근거로 목업을 **실제 MCP 계약에
+> 맞춰** 재작성했다 — 상상이 아니라 실측 문서 기반이다.
+>
+> **핵심 사실**: Confluence는 REST API가 아니라 **MCP 전용**이다("직접 REST API 호출
+> 금지 — MCP tool만 사용", 참조 문서 §5). `mcp__confluence-mcp__` 접두사의 13개
+> tool을 제공하며, 이 중 RAG 동기화에 실제로 쓰이는 것은 4개
+> (`searchContent`·`getPageByID`·`getChild`·`getSpaceInfoAll`)뿐이다. `src/connectors/
+> base.py::ConfluenceConnector`가 정확히 이 4개를 반영하도록 재설계했다.
+
+### 참조 문서가 제시하는 RAG 동기화 패턴 (그대로 채택)
+
+참조 문서 §4.1이 이미 이 용도의 표준 절차를 제시하고 있다 — 새로 설계할 필요 없이
+그대로 따른다:
+
+1. `getSpaceInfoAll` → 동기화 대상 스페이스 확인
+2. `searchContent`(CQL: `lastmodified > now('-30d')`) → 변경된 페이지 식별
+3. `getPageByID`(expand: `body.storage,version`) → 페이지 콘텐츠 + 버전 페치
+4. HTML → Markdown 변환 + Credential 마스킹(SR-001과 동일 원칙)
+5. 마스터 인덱스 갱신(`version_number`, `last_modified`, `md_status`)
+
+이것은 **배치 동기화**이지 매 질의마다 실시간으로 MCP를 호출하는 구조가 아니다 —
+P2(인덱싱)가 이미 전제한 "사전 색인 + 주기적 갱신" 아키텍처와 정확히 일치한다.
+검색 자체(Skill 1의 유사 사례 검색)는 사전 색인된 로컬 벡터 스토어를 대상으로 하고,
+이 5단계 절차는 그 로컬 색인을 최신 상태로 유지하는 별도의 배치 작업이다.
 
 ### 대상 구조
 
-`data/mock/confluence/` 아래, 파일명이 문서 제목이고 본문이 `#`/`##`/`###` 헤딩 구조를
-가진 Markdown 파일들.
+`data/mock/confluence/<제목>.md` + `data/mock/confluence/_metadata.json`(id·
+space_key·version·created_by·created_date·last_modified·labels). 목업이 두 파일로
+나뉘는 이유: 실제 `getPageByID` 응답이 본문(`body.storage.value`)과 메타데이터
+(`version`, `history`, `space`)를 함께 담기 때문에, 이를 흉내내려면 본문과 메타데이터를
+둘 다 가진 구조가 필요하다.
 
-### 수집 절차 (템플릿 — 실제 API 인증 방식은 확인 필요)
+### 수집 절차 (MCP tool 호출 — REST 아님)
 
-1. 대상 Space를 선정한다. 문서량이 많으면(T2-1 가이드의 "전체 사전 색인 비현실적" 판단과
-   동일) 우선순위 Space 목록을 먼저 문서화한다.
-2. Confluence REST API로 페이지 목록과 본문을 조회한다:
-   `GET /rest/api/content?spaceKey=<SPACE>&expand=body.storage`
-3. 응답의 `body.storage.value`(HTML)를 Markdown으로 변환한다. **이때 순서가 중요하다** —
-   `<h1>`~`<h3>` 태그를 먼저 `#`/`##`/`###` 마커로 바꾼 뒤 나머지 HTML 태그를 제거한다.
-   순서를 반대로 하면(태그를 먼저 지우면) 헤딩 마커가 사라져 P2의 헤딩 기반 청킹이
-   영영 발동하지 않는다 — `docs/ARCHITECTURE.md` AD-012에서 지적한 상류 저장소의
-   실제 결함이 바로 이 순서 실수였다.
-4. `제목.md` 파일명으로 `data/real/confluence/`에 저장한다.
+1. `mcp__confluence-mcp__getSpaceInfoAll(limit=100, start=0)` 페이징 호출로 전체
+   스페이스 목록을 확보한다. **사용자 권한과 무관하게 모든 스페이스가 반환**되므로
+   (참조 문서 §5) 접근 가능 여부는 별도 확인이 필요하다.
+2. 대상 스페이스를 선정한다. 1000페이지 전체를 색인하는 것은 비현실적이므로
+   (`docs/DATA-AI-STRATEGY.md` 검토 6), 업무 연관 스페이스 우선순위를 문서화한다.
+3. `mcp__confluence-mcp__searchContent(cql="space = '<SPACE>' AND lastmodified >
+   now('-30d')", limit=100, start=0)`로 변경된 페이지를 식별한다(초기 색인 시에는
+   기간 조건 없이 전체 조회, 이후 증분 갱신 시에만 기간 조건 사용).
+4. 각 결과에 대해 `mcp__confluence-mcp__getPageByID(pageId, expand="body.storage,
+   history,space,version")`로 본문을 가져온다. **Rate limit 주의** — 참조 문서 §5가
+   명시한 대로 동시 호출 5개 권장, 429 응답 시 backoff.
+5. 응답의 `body.storage.value`(HTML)를 Markdown으로 변환한다. **이때 순서가 중요하다**
+   — `<h1>`~`<h3>` 태그를 먼저 `#`/`##`/`###` 마커로 바꾼 뒤 나머지 HTML 태그를
+   제거한다. 순서를 반대로 하면 헤딩 마커가 사라져 P2의 헤딩 기반 청킹이 영영
+   발동하지 않는다(`docs/ARCHITECTURE.md` AD-012, 상류 저장소의 실제 결함).
+6. `제목.md` 파일과 메타데이터(`id`, `space_key`, `version`, `history`, `labels`)를
+   `data/real/confluence/`에 저장한다(목업과 동일한 두 파일 구조).
+7. 접속 정보·개인정보 등 민감정보를 마스킹한다(SR-001).
 
 ### 필드 매핑표
 
-| Confluence 원본 필드 | → | 목업 구조 |
+| Confluence MCP 응답 필드 | → | 목업 구조 |
 |---|---|---|
-| `title` | → | 파일명(`<title>.md`) |
-| `body.storage.value` (HTML → 변환) | → | 파일 본문 (Markdown, 헤딩 보존) |
-| `space.key` | → | (파일에는 없음 — 커넥터가 조회 시 별도 인자로 전달) |
+| `id` | → | `_metadata.json`의 `id` |
+| `title` | → | 파일명(`<title>.md`) + `_metadata.json`의 키 |
+| `space.key` | → | `_metadata.json`의 `space_key` |
+| `version.number` | → | `_metadata.json`의 `version` |
+| `body.storage.value` (HTML → 변환) | → | `.md` 파일 본문 (Markdown, 헤딩 보존) |
+| `history.createdBy`/`createdDate` | → | `_metadata.json`의 `created_by`/`created_date` |
+| (라벨은 `getLabels`로 별도 조회) | → | `_metadata.json`의 `labels` |
 
 ### 검증
 
-각 파일의 첫 줄이 `# `로 시작하는지, 즉 최소 1개 이상의 H1 헤딩이 있는지 확인한다.
+```bash
+python -c "
+import json, pathlib
+meta = json.load(open('data/real/confluence/_metadata.json', encoding='utf-8'))
+meta = {k: v for k, v in meta.items() if not k.startswith('_')}
+for title in meta:
+    path = pathlib.Path(f'data/real/confluence/{title}.md')
+    assert path.exists(), f'{title}.md 파일 없음'
+    assert path.read_text(encoding='utf-8').lstrip().startswith('#'), f'{title}: H1 헤딩 없음'
+print(f'{len(meta)}개 페이지 검증 통과')
+"
+```
 
 ---
 

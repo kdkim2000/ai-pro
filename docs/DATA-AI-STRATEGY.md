@@ -265,11 +265,16 @@ Oracle Mock에 `find_related_by_naming()`을 추가하고, 실제 20,000테이�
 
 앞서 "전제로 삼은 가정" 두 가지를 사용자에게 직접 확인했다. 결과:
 
-1. **Confluence MCP는 이 개발 세션에서 접속 불가**함을 확정. 다만 사용자가 참고할 실제
-   Confluence 예시 페이지(ProjectView 위키)를 제공해, **그 페이지 내용을 바탕으로
-   Confluence MCP 사용을 목업으로 재현**하라는 지시를 받았다 — 순수 상상이 아니라
-   실제 참고 자료 기반으로 MCP 호출 패턴을 흉내낸다는 뜻이다. (반영 내용은 아래
-   "3차 실제 반영" 참조 — 세션 재로그인 대기 중이면 다음 턴에서 이어서 반영한다.)
+1. **Confluence MCP는 이 개발 세션에서 접속 불가**함을 확정. 다만 사용자가 제공한
+   실제 사내 위키 문서("Confluence MCP Tools — AI 활용 가이드")를 확인한 결과,
+   **1차 설계(REST API 기반 수집 절차)가 애초에 틀린 전제였음이 드러났다** — 사내
+   규정상 "MCP 전용: 직접 REST API 호출 금지"다. `mcp__confluence-mcp__` 접두사의
+   13개 tool(페이지 조회 3·검색 1·생성수정 2·댓글 1·라벨 2·첨부파일 1·스페이스 2·
+   사용자 1)로만 접근 가능하며, 그중 RAG 동기화에 실제로 쓰이는 것은 `searchContent`
+   (CQL)·`getPageByID`·`getChild`·`getSpaceInfoAll` 4개뿐이다. 참조 문서 §4.1이 이미
+   "스페이스 확인 → CQL 변경분 검색 → 페이지 조회 → HTML→MD 변환 → 마스터 인덱스
+   갱신"이라는 배치 동기화 절차를 제시하고 있어, **새로 설계할 필요 없이 그대로
+   채택했다.** 반영 내용은 아래 "3차 실제 반영" 참조.
 2. **Oracle 메타데이터 API는 별도 프로젝트가 구축하는 것으로 확정.** "이 프로젝트에서는
    Oracle API 에서 받아 와야 하는 데이터 구조에 집중한다. 필요한 데이터 스키마를 정의
    하면 별도 프로젝트에서 Oracle API 를 구현하여 해당 스키마를 맞추겠다." — 즉
@@ -315,11 +320,59 @@ Oracle Mock에 `find_related_by_naming()`을 추가하고, 실제 20,000테이�
 - `docs/TO-DO.md`: P2(다중 언어 청킹), P5(Skill 2를 그래프 순회가 아닌 증거 종합으로
   재정의), P7(신뢰도 기반 평가 지표) 갱신.
 
-## 2차 남은 질문 — 다음 단계에서 판단할 것
+---
 
-- ~~위 "전제로 삼은 가정" 두 가지~~ → **사용자 확정 완료**(위 절 참조). Confluence
-  예시 페이지 내용을 목업에 반영하는 작업만 남았다(세션 재로그인 대기 중이면 다음
-  턴에서 이어서 처리).
+# 3차 검토 — Oracle API 계약 공식화 + Confluence 실제 MCP 계약 반영 (2026-08-16)
+
+사용자가 두 질문에 답하며 확정된 사실과, 사용자가 제공한 실제 사내 참조 문서를 반영한다.
+
+## Oracle API — 계약을 공식 산출물로 격상
+
+"Oracle API는 별도 구축할 예정이다. 이 프로젝트에서는 Oracle API 에서 받아 와야 하는
+데이터 구조에 집중한다." → `docs/DATA-GUIDE.md` §4를 **엔드포인트 3개(컬럼 조회·컬럼명
+패턴 검색·문서화된 관계 조회)의 요청/응답 스키마 수준**으로 구체화했다. 특히 **②
+컬럼명 패턴 검색**이 핵심이다 — 2만 테이블을 전부 내려받는 것은 비현실적이므로,
+`find_related_by_naming()`(AD-015)이 실제로 동작하려면 서버 사이드 검색 엔드포인트가
+**반드시** 있어야 한다는 것을 계약에 명시했다. 이 계약이 모호했다면 별도 프로젝트가
+"전체 테이블 export"만 제공하고 끝냈을 위험이 있었다.
+
+## Confluence — REST가 아니라 MCP 전용이었다
+
+사용자가 제공한 실제 사내 위키 문서("Confluence MCP Tools — AI 활용 가이드", 13개
+tool 명세)를 확인한 결과, **1차 DATA-GUIDE 설계(REST API `GET /rest/api/content`)가
+틀린 전제였음이 드러났다.** 사내 규정: "MCP 전용 — 직접 REST API 호출 금지."
+
+핵심 발견:
+
+- `mcp__confluence-mcp__` 접두사 13개 tool. RAG 동기화에 실제로 쓰이는 것은
+  `searchContent`(CQL)·`getPageByID`·`getChild`·`getSpaceInfoAll` 4개뿐.
+- 참조 문서 §4.1이 **이미 검증된 RAG 동기화 절차**를 제시한다 — 스페이스 확인 → CQL로
+  변경분 검색 → 페이지 조회(본문+버전) → HTML→MD 변환 → 마스터 인덱스 갱신. 이것은
+  **배치 동기화**이며, P2가 이미 전제한 "사전 색인 + 주기적 갱신" 아키텍처와 정확히
+  일치한다 — 즉 이 확인은 P2 설계를 바꾸지 않고 **검증**했다.
+- CQL은 SQL과 다른 전용 쿼리 언어다(`space = 'X' AND lastmodified > now('-30d')` 등).
+- Rate limit: 동시 호출 5개 권장, 429 시 backoff — 대량 조회 시 고려해야 할 실제 제약.
+
+**반영**: `ConfluenceConnector`를 REST 기반 `search_docs`/`list_pages`에서 위 4개
+tool을 그대로 반영하는 `search_content`(CQL 부분집합 지원)/`get_page_by_id`/
+`get_child`/`get_space_info_all`로 전면 교체했다. `data/mock/confluence/
+_metadata.json`을 신규 추가해 실제 `getPageByID` 응답이 담는 `id`·`version`·
+`history`·`space`·`labels`를 흉내내고, 노이즈 문서(인사·재무) 2건을 추가해 "최근
+변경분만 동기화" 시나리오에서 노이즈가 `last_modified` 기준으로 자연스럽게
+걸러지는지 테스트로 고정했다. `ARCHITECTURE.md`에 `AD-017` 신규.
+
+## 3차 문서 갱신
+
+- `docs/ARCHITECTURE.md`: `AD-017`(Confluence MCP 전용·배치 동기화) 신규. ADR 16건 → 17건, v0.4.
+- `docs/DATA-GUIDE.md` §3: REST 기반 절차를 전량 삭제하고 MCP tool 기반 절차로 재작성.
+  §4: "API 계약 명세"로 격상, 엔드포인트별 요청/응답 스키마 명시.
+- `docs/PRD.md`: `IR-003`(Confluence, MCP 전용) 서술 갱신. `CO-010`·`IR-004`를 "가정"에서
+  "확정"으로 갱신.
+- `src/connectors/base.py`: `ConfluenceConnector` 인터페이스 전면 교체(4개 메서드).
+- 테스트 8건 추가(Confluence 7 + Oracle 계약 관련 없음), 전체 **51개 테스트 통과**.
+
+## 남은 질문 — 다음 단계에서 판단할 것
+
 - 저장소 6개·테이블 24개·문서 몇 건이라는 표본 규모가 P7의 골든셋 규모(3유형×3건 이상)를
   충족하기에 충분한지는 실제로 골든셋을 작성해봐야 안다 — 부족하면 같은 원칙으로
   표본을 확장한다.

@@ -19,7 +19,7 @@ docs/과제계획서.md (제안·심사 기준)  →  실제 구현 + 측정  �
 | `docs/평가기준.md` | 심사 기준. 3개 평가항목 + **제한사항 4가지** | 불변 |
 | `docs/과제계획서.md` | 제안서. ProjectView 위키 최종 제출본 | 불변(수정 시 위키 동기화 필요) |
 | `docs/PRD.md` | 요구사항 정의서 (FR/PR/SR/QR/IR/DR/CO **56건**) + 추진 일정(마감 2026-10-30) | 진행하며 갱신 |
-| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR **16건**, 선택지·트레이드오프) | 진행하며 갱신 |
+| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR **17건**, 선택지·트레이드오프) | 진행하며 갱신 |
 | `docs/TO-DO.md` | **실행 계획**. Phase P0~P10, 이행 체크리스트 C1~C15 | 진행하며 갱신 |
 | `docs/DATA-GUIDE.md` | 목업 데이터를 실제 사내 시스템 데이터로 동일 형식 전환하는 절차 | 진행하며 갱신 |
 | `docs/DATA-AI-STRATEGY.md` | **데이터·AI 활용 근본 재검토** — 왜 목업이 그대로는 부족한지, AI가 실제로 기여하는 지점은 어디인지 | 원칙 문서, 안정적 |
@@ -90,11 +90,14 @@ Oracle은 ExaData 통합 DB(약 2만 테이블)이고 **직접 접속이 불가*
 추론**이어야 한다(`ARCHITECTURE.md` AD-015). `ImpactResult`가 신뢰도·근거유형을 가진
 `ImpactCandidate` 목록으로 재설계된 이유다.
 
-**사용자 확정(2026-08-16)**: ① Confluence MCP는 이 개발 세션에서 접속 불가 — 대신
-사용자가 제공한 실제 Confluence 예시 페이지를 참고해 MCP 사용을 목업으로 재현할 것.
-② Oracle 메타데이터 API는 별도 프로젝트가 구축 — **본 과제는 그 API가 반환할 데이터
-스키마 계약을 정의하는 것까지가 산출물**이다(`docs/DATA-GUIDE.md` §4). 상세는
-`docs/DATA-AI-STRATEGY.md` "사용자 확정 사항" 절.
+**사용자 확정(2026-08-16)**: ① Confluence MCP는 이 개발 세션에서 접속 불가. 사용자가
+제공한 실제 사내 위키 문서("Confluence MCP Tools — AI 활용 가이드")를 확인한 결과,
+**Confluence는 REST API가 아니라 MCP 전용**(직접 REST 호출 금지)이며 13개 tool 중
+RAG 동기화에 쓰이는 4개(`searchContent`/`getPageByID`/`getChild`/`getSpaceInfoAll`)로
+`ConfluenceConnector`를 재설계했다(`ARCHITECTURE.md` AD-017). ② Oracle 메타데이터
+API는 별도 프로젝트가 구축 — **본 과제는 그 API가 반환할 데이터 스키마 계약을
+정의하는 것까지가 산출물**이다(`docs/DATA-GUIDE.md` §4). 상세는
+`docs/DATA-AI-STRATEGY.md` "사용자 확정 사항"·"3차 검토" 절.
 
 ## 기술 선택을 지배하는 제약
 

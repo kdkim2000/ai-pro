@@ -442,6 +442,42 @@ Builder, `repo-intranet-asp` classic ASP, `repo-util-dotnet` .NET), Oracle 스�
 **근거**: `docs/DATA-AI-STRATEGY.md` 검토 6. 통계적 유의성이 필요한 Recall@5 등의 검증은
 P7에서 골든셋 규모를 별도로 판단한다(TO-DO §10 Ablation 신뢰성 리스크와 연결).
 
+### AD-017. Confluence 접근 — REST가 아니라 MCP 전용, 배치 동기화 패턴 확정
+
+**맥락**: 사용자가 제공한 실제 사내 참조 문서("Confluence MCP Tools — AI 활용 가이드")를
+확인한 결과, `docs/DATA-GUIDE.md` §3의 1차 설계(REST API `GET /rest/api/content`)는
+**틀린 전제였다** — 사내 규정상 "MCP 전용: 직접 REST API 호출 금지"다. 실제로는
+`mcp__confluence-mcp__` 접두사의 13개 tool로만 접근 가능하다.
+
+| 선택지 | 장점 | 단점 |
+|:---|:---|:---|
+| A. REST API 그대로 유지(1차 설계) | 구현 변경 없음 | **사내 규정 위반** — 실 연동 시점에 전면 재작성 필요 |
+| **B. Confluence MCP의 4개 tool로 인터페이스 재설계**(`searchContent`/`getPageByID`/`getChild`/`getSpaceInfoAll`) | 참조 문서가 이미 검증된 RAG 동기화 절차(§4.1)를 제시 — 새로 설계할 필요 없이 그대로 채택 가능. CQL이라는 실제 쿼리 언어를 모의하며 검색 표현력 학습 가능 | REST보다 도구 계약이 상세해 목업 구현이 더 많은 필드(버전·이력·스페이스)를 흉내내야 함 |
+
+**결정**: **B**. `ConfluenceConnector`를 13개 tool 중 RAG 동기화에 실제로 쓰이는 4개만
+반영하도록 재설계했다. 참조 문서 §4.1의 5단계 절차(스페이스 확인 → CQL 변경분 검색 →
+페이지 조회 → HTML→MD 변환 → 마스터 인덱스 갱신)를 그대로 채택한다 — 이것이 **배치
+동기화**이지 실시간 온디맨드 호출이 아니라는 점이 중요하다: P2가 이미 전제한 "사전
+색인 + 주기적 갱신" 아키텍처와 정확히 일치하므로, 이 확인으로 인해 P2의 설계 방향이
+바뀌지 않는다 — 오히려 검증됐다.
+
+**Mock 설계**: `data/mock/confluence/_metadata.json`으로 실제 `getPageByID` 응답이
+포함하는 `id`·`version`·`history`·`space` 필드를 흉내냈다. `search_content()`는 실제
+CQL 전체 문법이 아니라 참조 문서가 예시로 든 사용 패턴의 부분집합(`space =`,
+`title ~`, `label =`, `creator =`, `lastmodified > now('-Nd')`, `ORDER BY`)만
+지원한다 — 이것으로 §4.1의 "최근 변경분만 동기화" 시나리오를 실제로 재현할 수 있고,
+노이즈 문서(인사·재무)가 오래된 `last_modified` 때문에 자연스럽게 걸러지는 것도
+테스트로 고정했다(`tests/test_connectors.py::test_search_content_recent_changes_
+excludes_noise_docs`).
+
+**Rate limit 제약**: 참조 문서 §5가 "동시 호출 5개 권장, 429 시 backoff"를 명시한다 —
+실 구현체(향후 작업)는 이를 준수해야 하며, 이는 `find_related_by_naming()`이 대량
+조회를 오프라인 캐시로 처리하도록 한 AD-015의 설계 원칙과 같은 이유(대량 API 호출을
+피한다)다.
+
+**근거**: `docs/DATA-AI-STRATEGY.md` "사용자 확정 사항". 참조 문서는 실제 사내 위키
+문서이므로 이 ADR의 근거는 추측이 아니라 실측이다.
+
 ---
 
 ## 5. 데이터 흐름 — E2E 시퀀스
@@ -521,7 +557,8 @@ sequenceDiagram
 | C12 Config 파라미터화 | 원칙 P4, AD-002·003 |
 | C1~C4 워크플로우·HITL·에러복구 | AD-001, AD-009 |
 | C5 청킹 3종 | AD-012, **AD-014(다중 언어 대응)** |
-| C15 골든셋 | AD-013 (Ground Truth 소스가 없다는 문제와 그 해법), **AD-016(표본 추출 전략)** |
+| C15 골든셋 | AD-013 (Ground Truth 소스가 없다는 문제와 그 해법), AD-016(표본 추출 전략) |
+| IR-003 Confluence 연계 | **AD-017(MCP 전용, REST 아님, 배치 동기화 패턴)** |
 
 ---
 
@@ -532,12 +569,13 @@ sequenceDiagram
 | v0.1 | 2026-08-16 | 김경덕 | 초안 생성. ADR 12건(AD-001~012), 원칙 7개, 기각 대안 7건 정리 |
 | v0.2 | 2026-08-16 | 김경덕 | AD-013 추가 — 골든셋 Ground Truth 소스 부재와 목업의 과도한 정합성 문제를 재검토(`docs/DATA-AI-STRATEGY.md`), 의도적으로 불완전한 의존성 픽스처(`EQUIPMENT_AUDIT_LOG`) 도입 결정 |
 | v0.3 | 2026-08-16 | 김경덕 | 실제 운영 환경(폴리글랏 ~100개 저장소, 물리적 FK 없는 ExaData 2만 테이블) 반영. AD-014(다중 언어 청킹)·AD-015(무FK 증거 기반 영향도 탐지)·AD-016(표본 추출 전략) 신규. ADR 13건 → 16건 |
+| v0.4 | 2026-08-16 | 김경덕 | 실제 사내 참조 문서(Confluence MCP Tools 가이드) 확인 후 AD-017 추가 — Confluence는 REST가 아니라 MCP 전용(13개 tool 중 4개 채택), 참조 문서 §4.1의 RAG 동기화 절차를 그대로 채택. ADR 16건 → 17건 |
 
 ## 10. 참고 문서
 
 - `docs/PRD.md` — 요구사항 정의서 (본 문서가 구현하는 대상)
 - `docs/TO-DO.md` — Phase 계획 및 이행 체크리스트 C1~C15
-- `docs/DATA-AI-STRATEGY.md` — AD-013·014·015·016의 근거가 된 데이터·AI 활용 재검토
+- `docs/DATA-AI-STRATEGY.md` — AD-013~017의 근거가 된 데이터·AI 활용 재검토
 - `docs/과제계획서.md` — 제안서
 - `docs/평가기준.md` — 심사 기준 및 제한사항
 - `CLAUDE.md` — 저장소 운영 원칙, 상류 저장소 이식 지침

@@ -1,0 +1,48 @@
+{
+  "_comment": "ConfluenceMockConnector가 실제 Confluence MCP getPageByID/searchContent 응답 형태(id, space, version, history)를 흉내내기 위해 사용하는 사이드카. 실 연동 시 이 파일 대신 confluence-mcp 응답을 그대로 쓴다.",
+  "자재관리_화면_개발_가이드": {
+    "id": "1001",
+    "space_key": "PROD-DEV",
+    "version": 3,
+    "created_by": "김철수",
+    "created_date": "2026-07-01",
+    "last_modified": "2026-08-10",
+    "labels": ["material", "guide"]
+  },
+  "생산계획_API_연동_매뉴얼": {
+    "id": "1002",
+    "space_key": "PROD-DEV",
+    "version": 5,
+    "created_by": "이민준",
+    "created_date": "2026-07-05",
+    "last_modified": "2026-08-05",
+    "labels": ["production", "api"]
+  },
+  "품질검사_설비관리_운영_매뉴얼": {
+    "id": "1003",
+    "space_key": "PROD-DEV",
+    "version": 2,
+    "created_by": "최수정",
+    "created_date": "2026-07-10",
+    "last_modified": "2026-07-20",
+    "labels": ["quality", "equipment", "manual"]
+  },
+  "인사_휴가_신청_매뉴얼": {
+    "id": "2001",
+    "space_key": "HR-OPS",
+    "version": 1,
+    "created_by": "박영희",
+    "created_date": "2026-06-01",
+    "last_modified": "2026-06-01",
+    "labels": ["hr", "guide"]
+  },
+  "재무_정산_처리_가이드": {
+    "id": "2002",
+    "space_key": "FIN-OPS",
+    "version": 4,
+    "created_by": "정하늘",
+    "created_date": "2026-05-15",
+    "last_modified": "2026-07-01",
+    "labels": ["finance", "guide"]
+  }
+}
