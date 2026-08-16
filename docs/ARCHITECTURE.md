@@ -318,6 +318,46 @@ graph TB
 
 ---
 
+### AD-013. 골든셋 Ground Truth 소스와 의도적으로 불완전한 목업 설계
+
+**맥락**: `docs/DATA-AI-STRATEGY.md`의 재검토에서 두 가지 문제가 드러났다. ① 두드림은
+"CR이 실제로 무엇에 영향을 미쳤는가"를 관리하지 않아, `QR-001`(누락률)·`PR-002`
+(Recall@5)를 측정할 기준선이 없다. ② P1에서 만든 목업 데이터는 작성자(본인)가 항상
+일관되게 지었기 때문에, Oracle 딕셔너리 단독 조회만으로 영향도 분석이 100% 정확히
+풀린다 — 이는 `FR-008`이 "Oracle 딕셔너리 + 코드베이스 검색"을 함께 요구하는 이유
+(딕셔너리가 놓치는 의존성이 실제로 존재하기 때문)를 목업이 전혀 증명하지 못한다는 뜻이다.
+
+| 선택지 | 장점 | 단점 |
+|:---|:---|:---|
+| A. 목업을 지금처럼 완전히 정합적으로 유지 | 구현이 단순, 데이터 오류 리스크 없음 | Skill 2의 코드검색·LLM 종합 단계가 데모에서 아무 기여도 하지 못함 — "이 결과가 정말 AI 덕분인가?"라는 평가자 질문에 답할 수 없음 |
+| B. Ground Truth 없이 진행, 성과지표는 정성 서술로 대체 | 작업량 최소 | `QR-001`·`PR-002`가 사실상 측정 불가능한 지표로 남음 — 결과보고서의 정량 근거가 부실해짐 |
+| **C. Ground Truth 데이터셋 추가 + 의도적으로 불완전한 의존성 1건 이상 삽입** | `QR-001`·`PR-002` 실측 기준선 확보. Skill 2의 코드검색 단계가 실제로 무언가를 "발견"하는 시나리오가 생김 — 결정론적 조회만으로는 불가능한 지점을 코드로 증명 | 목업 데이터의 내적 정합성이 의도적으로 깨지므로, 어떤 것이 "의도된 불완전성"이고 어떤 것이 "실수"인지 명확히 문서화해야 함(그렇지 않으면 향후 세션이 버그로 오인하고 고칠 위험) |
+
+**트레이드오프**: C는 목업 데이터를 더 손이 가게 만들지만, 그 대가로 이 PoC가 "AI가 실제로
+무언가를 해결했다"고 주장할 수 있는 유일한 경로다. A·B는 구현은 편하지만 평가기준 §3
+("목적을 달성하기에 적합한 기술을 사용하였는가")에 답할 수 없다.
+
+**결정**: **C**. 실행 내역:
+
+1. `src/models/resolution.py::CRResolution` — 완료 CR의 `actual_affected_tables`·
+   `actual_affected_programs`·`commit_refs`를 담는 신규 모델(PRD `DR-007`). 실데이터
+   전환 시 두드림이 아니라 **Git 커밋 이력에서 CR ID를 역추적**해 재구성한다
+   (`docs/DATA-GUIDE.md` §5).
+2. `EQUIPMENT_AUDIT_LOG` 테이블을 FK 없이 추가 — `EquipmentMonitor`가 실제로 이 테이블에
+   쓰기를 하지만, Oracle 딕셔너리 조회(`get_dependencies`)로는 이 관계가 보이지 않는다.
+   코드베이스 검색으로만 발견 가능하다. `tests/test_connectors.py`의
+   `test_hidden_dependency_not_visible_via_oracle_dictionary_alone` /
+   `test_hidden_dependency_is_discoverable_via_code_search`가 이 성질을 고정한다.
+3. 이 둘을 하나의 서사로 연결 — `CR-2609-005`의 `CRResolution`은 "사전 분석 단계에서는
+   `EQUIPMENT_STATUS_LOG`만 예상했으나 실제로는 `EQUIPMENT_AUDIT_LOG`도 영향받았다"는
+   근접 실패(near-miss) 사례로 기록되어, Pain Point P1(구조적 누락)의 축소판이자 P5·P7이
+   재현해야 할 목표 시나리오가 된다.
+
+**주의**: 향후 세션이 `EQUIPMENT_AUDIT_LOG`에 FK가 없는 것을 "누락된 버그"로 오인해 고치지
+않도록, `oracle_ddl.sql`·`oracle_schema.json` 양쪽에 "⚠️ 의도적 설계" 주석을 남겼다.
+
+---
+
 ## 5. 데이터 흐름 — E2E 시퀀스
 
 ```mermaid
@@ -390,11 +430,12 @@ sequenceDiagram
 | C6 하이브리드 RRF | AD-003 |
 | C7 BM25 자체구현 | AD-002 |
 | C8 Reranker 3단 fallback | AD-004 |
-| C9 Oracle 딕셔너리 | AD-006 (VectorStore와 별개로 Connector 경유) |
+| C9 Oracle 딕셔너리 | AD-006 (VectorStore와 별개로 Connector 경유), **AD-013(딕셔너리만으로는 불충분함을 증명하는 픽스처)** |
 | C10 확정 규칙 게이트 | AD-008 |
 | C12 Config 파라미터화 | 원칙 P4, AD-002·003 |
 | C1~C4 워크플로우·HITL·에러복구 | AD-001, AD-009 |
 | C5 청킹 3종 | AD-012 |
+| C15 골든셋 | **AD-013 (Ground Truth 소스가 없다는 문제와 그 해법)** |
 
 ---
 
@@ -403,11 +444,13 @@ sequenceDiagram
 | 버전 | 일자 | 작성자 | 변경 내용 |
 |:---|:---|:---|:---|
 | v0.1 | 2026-08-16 | 김경덕 | 초안 생성. ADR 12건(AD-001~012), 원칙 7개, 기각 대안 7건 정리 |
+| v0.2 | 2026-08-16 | 김경덕 | AD-013 추가 — 골든셋 Ground Truth 소스 부재와 목업의 과도한 정합성 문제를 재검토(`docs/DATA-AI-STRATEGY.md`), 의도적으로 불완전한 의존성 픽스처(`EQUIPMENT_AUDIT_LOG`) 도입 결정 |
 
 ## 10. 참고 문서
 
 - `docs/PRD.md` — 요구사항 정의서 (본 문서가 구현하는 대상)
 - `docs/TO-DO.md` — Phase 계획 및 이행 체크리스트 C1~C15
+- `docs/DATA-AI-STRATEGY.md` — AD-013의 근거가 된 데이터·AI 활용 재검토
 - `docs/과제계획서.md` — 제안서
 - `docs/평가기준.md` — 심사 기준 및 제한사항
 - `CLAUDE.md` — 저장소 운영 원칙, 상류 저장소 이식 지침

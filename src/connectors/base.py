@@ -12,6 +12,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from src.models.cr import CRInfo, CRType
+from src.models.resolution import CRResolution
 
 
 class DoodreamConnector(ABC):
@@ -30,6 +31,15 @@ class DoodreamConnector(ABC):
     @abstractmethod
     def get_recent_crs(self, days: int, status: str | None = None) -> list[CRInfo]:
         """최근 N일 이내 접수된 CR 목록 (증분 인덱싱용, P2에서 사용)."""
+
+    @abstractmethod
+    def get_resolution(self, cr_id: str) -> CRResolution | None:
+        """완료된 CR의 실제 영향 이력(Ground Truth) 조회. 없으면 None.
+
+        두드림 자체에는 이 정보가 없다 — 실 연동 시 Git 커밋 이력에서 CR ID를 역추적해
+        재구성한다(docs/DATA-GUIDE.md §5, docs/DATA-AI-STRATEGY.md 검토 1). P7 골든셋
+        구성과 QR-001(누락률)·PR-002(Recall@5) 실측의 기준선이 된다.
+        """
 
 
 class GitHubConnector(ABC):

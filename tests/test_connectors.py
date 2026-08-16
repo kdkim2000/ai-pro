@@ -46,6 +46,22 @@ class TestDoodreamMockConnector:
         assert len(all_crs) >= 30
         assert {cr.cr_type for cr in all_crs} == {CRType.NEW_DEV, CRType.FEATURE_CHANGE, CRType.DB_CHANGE}
 
+    def test_get_resolution_returns_ground_truth_for_completed_cr(self):
+        # DR-007: 두드림에는 없는 "실제 영향" 정보 — CRResolution이 그 기준선
+        resolution = self.conn.get_resolution("CR-2607-001")
+        assert resolution is not None
+        assert "MATERIAL_MASTER" in resolution.actual_affected_tables
+        assert "MaterialService" in resolution.actual_affected_programs
+
+    def test_get_resolution_returns_none_for_unresolved_cr(self):
+        assert self.conn.get_resolution("CR-9999-999") is None
+
+    def test_hidden_dependency_resolution_flags_the_near_miss(self):
+        """CR-2609-005: 사전 분석 단계 예상과 실제 영향이 달랐던 사례 (docs/DATA-AI-STRATEGY.md 검토 2)."""
+        resolution = self.conn.get_resolution("CR-2609-005")
+        assert resolution is not None
+        assert "EQUIPMENT_AUDIT_LOG" in resolution.actual_affected_tables
+
 
 class TestGitHubMockConnector:
     def setup_method(self):
@@ -65,6 +81,13 @@ class TestGitHubMockConnector:
         files = self.conn.list_files()
         content = self.conn.read_file(files[0])
         assert len(content) > 0
+
+    def test_hidden_dependency_is_discoverable_via_code_search(self):
+        """docs/DATA-AI-STRATEGY.md 검토 2: Oracle 딕셔너리로는 안 보이는 EQUIPMENT_AUDIT_LOG
+        의존성이, 코드 검색으로는 실제로 발견된다는 것을 고정한다."""
+        hits = self.conn.search_code("EQUIPMENT_AUDIT_LOG")
+        assert len(hits) > 0
+        assert any("equipment" in h["file_path"] for h in hits)
 
 
 class TestConfluenceMockConnector:
@@ -98,6 +121,16 @@ class TestOracleMockConnector:
         columns = self.conn.get_table_columns("MATERIAL_STOCK")
         column_names = {c["name"] for c in columns}
         assert "safety_stock_qty" in column_names
+
+    def test_hidden_dependency_not_visible_via_oracle_dictionary_alone(self):
+        """docs/DATA-AI-STRATEGY.md 검토 2: EQUIPMENT_AUDIT_LOG는 FK가 없어 딕셔너리
+        조회만으로는 EQUIPMENT_MASTER의 의존 관계에 나타나지 않는다 — Skill 2가 Oracle
+        딕셔너리 조회만으로는 불충분하고 코드베이스 검색을 병행해야 하는 근거."""
+        deps = self.conn.get_dependencies("EQUIPMENT_MASTER")
+        assert "EQUIPMENT_AUDIT_LOG" not in deps["referenced_by"]
+
+        audit_log_deps = self.conn.get_dependencies("EQUIPMENT_AUDIT_LOG")
+        assert audit_log_deps == {"depends_on": [], "referenced_by": [], "programs": []}
 
 
 class TestConnectorFactory:

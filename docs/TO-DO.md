@@ -99,7 +99,7 @@ docs/결과보고서.md (증빙)
 | C6 | **하이브리드 검색 — BM25 0.3 + Dense 0.7 가중 RRF** | AI기술①·최적화 | ❌ **전무** | **P3** |
 | C7 | **순수 Python BM25 직접 구현** (라이브러리 미가용 대비) | 최적화 | ❌ **전무** | **P3** |
 | C8 | **Cross-encoder Reranker + 3단 fallback** | AI기술①·최적화 | ❌ **전무** | **P3** |
-| C9 | Oracle 딕셔너리 `ALL_DEPENDENCIES`·`ALL_TAB_COLUMNS` 연동 | AI기술③·최적화 | 커넥터만 존재 | P5 |
+| C9 | Oracle 딕셔너리 `ALL_DEPENDENCIES`·`ALL_TAB_COLUMNS` 연동 | AI기술③·최적화 | 커넥터 완료 + **딕셔너리 단독으로는 불충분함을 증명하는 픽스처(`EQUIPMENT_AUDIT_LOG`) 확보** | P5 |
 | C10 | 확정 규칙 검증 게이트 — LLM 미호출, Config 기반 | AI기술④·최적화 | 이식 가능 (규칙 재작성) | P6 |
 | C11 | 이력 축적 → 벡터 재색인 자기개선 루프 | AI기술⑤ | ❌ 신규 | P9 |
 | C12 | Config 파라미터화 + TTL 캐싱 + 토큰 절감 | 최적화 | ❌ **config.yaml 미배선** | P0·P5 |
@@ -205,6 +205,14 @@ P0 → P1 → P2 → P3 ─┐
 - [x] **(추가) 실데이터 전환 가이드** — `docs/DATA-GUIDE.md`. 목업과 동일 형식으로 사내
   시스템에서 실데이터를 내려받는 절차, 필드 매핑표(확인 필요 항목 명시), 검증 스크립트,
   적용 체크리스트. `data/real/`(gitignore 대상)이 그 목적지.
+- [x] **(보강, 2026-08-16) 데이터·AI 활용 전략 재검토** — `docs/DATA-AI-STRATEGY.md`.
+  "목업이 너무 정합적이어서 AI 없이도 완벽히 풀린다"는 근본 문제를 발견하고 반영:
+  - `src/models/resolution.py::CRResolution` + `data/mock/cr_resolutions.json` 신규 —
+    두드림에는 없는 "실제 영향" Ground Truth (PRD `DR-007`). `QR-001`·`PR-002` 실측의 기준선
+  - `EQUIPMENT_AUDIT_LOG`를 FK 없이 추가 — Oracle 딕셔너리 조회만으로는 안 보이고 코드
+    검색으로만 발견되는 "숨은 의존성" 픽스처 (`ARCHITECTURE.md` AD-013)
+  - 이 둘을 `CR-2609-005` 하나의 서사로 연결(사전 분석 예상과 실제 영향이 달랐던 근접 실패 사례)
+  - 검증 테스트 4건 추가, 전체 37개 테스트 통과
 
 **DoD**: 4개 커넥터 모두 목업 데이터를 조회하는 테스트 통과. 실제 시스템 어댑터는 인터페이스만 존재해도 됨
 → **충족**: `tests/test_connectors.py`(21개) + `tests/test_models.py`(6개), 전체 30개 테스트 통과
@@ -321,6 +329,19 @@ P0 → P1 → P2 → P3 ─┐
 **작업**
 
 - [ ] **골든셋 구성** (C15) — CR 유형 3종 × 각 3건 이상, 정답 영향 테이블·프로그램·유사 CR 라벨링
+  - [ ] **(신규 원칙, `docs/DATA-AI-STRATEGY.md` 검토 3)** 각 케이스는 아래 태그 중 최소
+        하나를 명시적으로 가져야 한다 — 그렇지 않으면 코퍼스가 균질해 Ablation이 노이즈만
+        측정할 위험이 있다(TO-DO §10 "Ablation 신뢰성" 리스크와 동일 문제의 구체화)
+
+    | 태그 | 의미 |
+    |---|---|
+    | `bm25-favorable` | 질의·정답이 동일 식별자(테이블명·CR번호) 공유 |
+    | `dense-favorable` | 질의·정답의 표현이 다름(동의어·바꿔쓰기) |
+    | `rerank-critical` | 상위 후보들이 서로 매우 유사해 재정렬이 필요 |
+
+  - [ ] `CR-2609-005`(숨은 의존성 `EQUIPMENT_AUDIT_LOG`, `data/mock/cr_resolutions.json`)를
+        Skill 2(영향도 분석)의 **필수 골든 케이스**로 포함 — Oracle 딕셔너리 단독 조회로는
+        놓치고 코드 검색을 병행해야 잡히는 사례를 실제로 통과하는지가 C9의 진짜 DoD
 - [ ] **검색 Ablation 측정** — `eval/retrieval_ablation.py`
 
   | 모드 | Recall@5 | 비고 |
@@ -331,7 +352,9 @@ P0 → P1 → P2 → P3 ─┐
 
 - [ ] **게이트 규칙 단위테스트** — 누락 차단의 100% 재현성 확인
 - [ ] **E2E 시간 측정** — CR 접수 ~ 리포트 검수 완료까지
-- [ ] **영향 범위 누락률** — 골든셋 대비 누락 건 ÷ 실제 영향 건
+- [ ] **영향 범위 누락률** — 골든셋 대비 누락 건 ÷ 실제 영향 건. 정답(실제 영향)은
+      `CRResolution`(`data/mock/cr_resolutions.json`, PRD `DR-007`)에서 가져온다 — 임의로
+      "정답"을 새로 정의하지 않는다
 - [ ] **리포트 채택률** — HITL 무수정 승인 비율
 - [ ] 측정 결과를 `docs/measurements/`에 재현 가능한 형태로 보존
 
@@ -479,7 +502,7 @@ P0 → P1 → P2 → P3 ─┐
 
 | 리스크 | 영향 | 대응 |
 |---|---|---|
-| **Ablation 신뢰성** — 해시 기반 Mock 임베딩으로는 Hybrid > Dense 우위를 보일 수 없음 | 평가기준 §3의 핵심 근거가 약해짐 | 로컬 `sentence-transformers` 다국어 모델을 기본으로 사용. 다운로드 실패 시 OpenAI 임베딩 대안. 둘 다 불가하면 **측정 조건을 결과보고서에 명시**하고 상대 비교만 서술 |
+| **Ablation 신뢰성** — 해시 기반 Mock 임베딩으로는 Hybrid > Dense 우위를 보일 수 없음, 코퍼스가 균질해 노이즈만 측정할 위험(`docs/DATA-AI-STRATEGY.md` 검토 3) | 평가기준 §3의 핵심 근거가 약해짐 | 로컬 `sentence-transformers` 다국어 모델을 기본으로 사용. 다운로드 실패 시 OpenAI 임베딩 대안. 둘 다 불가하면 **측정 조건을 결과보고서에 명시**하고 상대 비교만 서술. 골든셋은 P7의 `bm25-favorable`/`dense-favorable`/`rerank-critical` 태그 원칙을 따른다 |
 | Cross-encoder 모델 미다운로드 | C8 미이행 | **3단 fallback 자체가 대응책**이며, fallback이 동작하는 것 자체가 설계 근거가 됨 |
 | 목업 데이터의 한계 | 정량 수치의 대표성 부족 | 과제계획서가 이미 "1단계 PoC 검증 → 사내망 실측·확정" 2단계로 서술. 결과보고서에 동일 논리로 기재하고 측정 조건을 투명하게 밝힘 |
 | 한국어 형태소 분석기 미가용 | BM25 품질 저하 | n-gram 기반 토크나이저 fallback 구현 (C7의 "라이브러리 미가용 대비" 설계와 일치) |

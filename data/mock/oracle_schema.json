@@ -130,6 +130,19 @@
       "referenced_by": [],
       "programs": ["EquipmentMonitor"]
     },
+    "EQUIPMENT_AUDIT_LOG": {
+      "_comment": "⚠️ 의도적으로 불완전: docs/DATA-AI-STRATEGY.md 검토 2. EquipmentMonitor가 실제로 쓰기를 하지만 FK가 없어 depends_on/referenced_by/programs가 전부 비어 있다 — Oracle 딕셔너리 조회만으로는 EQUIPMENT_MASTER와의 관계를 알 수 없다. 코드 검색(GitHubMockConnector.search_code)으로만 발견된다.",
+      "columns": [
+        {"name": "audit_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "old_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "new_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "logged_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": [],
+      "programs": []
+    },
     "DRAWING_MASTER": {
       "columns": [
         {"name": "drawing_no", "type": "VARCHAR2(20)", "nullable": false},

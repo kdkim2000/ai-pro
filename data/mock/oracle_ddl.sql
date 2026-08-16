@@ -95,6 +95,18 @@ CREATE TABLE EQUIPMENT_MAINTENANCE (
     next_due_date    DATE
 );
 
+-- ⚠️ 의도적 설계: FK 미선언 테이블 (docs/DATA-AI-STRATEGY.md 검토 2 참조)
+-- EquipmentMonitor가 equipment_id 기준으로 이 테이블에 기록하지만, FK 제약이 없어
+-- ALL_CONSTRAINTS 기반 의존성 조회(get_dependencies)로는 EQUIPMENT_MASTER와의 관계가
+-- 드러나지 않는다. 코드베이스 검색(GitHub Connector)으로만 발견 가능한 "숨은 의존성" 픽스처.
+CREATE TABLE EQUIPMENT_AUDIT_LOG (
+    audit_id       VARCHAR2(20) PRIMARY KEY,
+    equipment_id   VARCHAR2(20) NOT NULL,  -- FK 없음: 감사 로그 테이블이 성능상 FK를 생략한 실무 안티패턴을 재현
+    old_status     VARCHAR2(10),
+    new_status     VARCHAR2(10),
+    logged_at      DATE DEFAULT SYSDATE
+);
+
 CREATE TABLE DRAWING_MASTER (
     drawing_no     VARCHAR2(20) PRIMARY KEY,
     material_id    VARCHAR2(20) REFERENCES MATERIAL_MASTER(material_id),

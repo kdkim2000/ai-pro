@@ -11,6 +11,7 @@ import json
 from src.connectors.base import DoodreamConnector
 from src.connectors.mock._paths import MOCK_DATA_DIR
 from src.models.cr import CRInfo, CRType
+from src.models.resolution import CRResolution
 
 
 class DoodreamMockConnector(DoodreamConnector):
@@ -20,6 +21,13 @@ class DoodreamMockConnector(DoodreamConnector):
             raw = json.load(f)
         self._crs: list[CRInfo] = [CRInfo(**item) for item in raw]
         self._by_id: dict[str, CRInfo] = {cr.cr_id: cr for cr in self._crs}
+
+        resolutions_path = MOCK_DATA_DIR / "cr_resolutions.json"
+        with open(resolutions_path, "r", encoding="utf-8") as f:
+            resolutions_raw = json.load(f)
+        self._resolutions: dict[str, CRResolution] = {
+            item["cr_id"]: CRResolution(**item) for item in resolutions_raw
+        }
 
     def get_cr(self, cr_id: str) -> CRInfo | None:
         return self._by_id.get(cr_id)
@@ -42,3 +50,6 @@ class DoodreamMockConnector(DoodreamConnector):
         # 실제 연동 시에는 두드림 API의 날짜 필터를 그대로 사용한다(docs/DATA-GUIDE.md 참조).
         candidates = [cr for cr in self._crs if status is None or cr.status == status]
         return sorted(candidates, key=lambda cr: cr.created_at, reverse=True)
+
+    def get_resolution(self, cr_id: str) -> CRResolution | None:
+        return self._resolutions.get(cr_id)

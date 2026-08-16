@@ -31,3 +31,18 @@ class EquipmentMonitor:
             "SELECT * FROM EQUIPMENT_MAINTENANCE WHERE equipment_id = :equipment_id",
             {"equipment_id": equipment_id},
         )
+
+    def log_status_change_audit(self, equipment_id: str, old_status: str, new_status: str) -> None:
+        """설비 상태 변경을 EQUIPMENT_AUDIT_LOG에 기록 (CR-2609-005 근거 코드).
+
+        ⚠️ 의도적 픽스처(docs/DATA-AI-STRATEGY.md 검토 2): EQUIPMENT_AUDIT_LOG는 Oracle
+        딕셔너리에 FK로 선언되어 있지 않다(oracle_ddl.sql 참조). 즉 `OracleConnector.
+        get_dependencies("EQUIPMENT_MASTER")`만으로는 이 테이블이 영향받는다는 사실을
+        알 수 없고, 이 함수처럼 코드를 직접 검색해야만 발견된다 — Skill 2가 "Oracle
+        딕셔너리 + 코드베이스 조회"를 함께 쓰는 이유를 보여주는 실제 사례다.
+        """
+        self.conn.execute(
+            "INSERT INTO EQUIPMENT_AUDIT_LOG (equipment_id, old_status, new_status) "
+            "VALUES (:equipment_id, :old_status, :new_status)",
+            {"equipment_id": equipment_id, "old_status": old_status, "new_status": new_status},
+        )

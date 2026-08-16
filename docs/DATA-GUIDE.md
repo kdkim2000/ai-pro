@@ -216,9 +216,57 @@ print(f\"{len(schema['tables'])}개 테이블 검증 통과\")
 
 ---
 
+## 5. CR ↔ 실제 영향 이력 연계 (Ground Truth) → `cr_resolutions.json`
+
+> `docs/DATA-AI-STRATEGY.md` 검토 1에서 도출된 절이다. 두드림·GitHub·Confluence·Oracle
+> 4개 소스만으로는 **"과거 CR이 실제로 무엇에 영향을 미쳤는가"를 알 수 없다.** 이 정보
+> 없이는 PRD `QR-001`(영향 범위 분석 누락률)과 `PR-002`(유사 사례 검색 Recall@5)를 측정할
+> 기준선(ground truth) 자체가 없다 — 검색이 "잘 됐다"의 판정 기준이 결국 "실제로 비슷한
+> 영향을 미쳤는가"이기 때문이다.
+
+### 대상 스키마 (`src/models/resolution.py::CRResolution`)
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `cr_id` | str | 대상 CR |
+| `actual_affected_tables` | list[str] | 실제로 변경된 테이블 |
+| `actual_affected_programs` | list[str] | 실제로 변경된 프로그램 |
+| `commit_refs` | list[str] | 근거 커밋 해시/PR 번호 |
+| `notes` | str | 사전 분석 예상과 실제가 달랐던 경우의 설명 |
+
+### 수집 절차 — 두드림이 아니라 Git 커밋 이력에서 역추적한다
+
+두드림은 이 정보를 관리하지 않는다. 대신 커밋 메시지·PR 제목에 CR ID가 언급되는 관행
+(예: `"CR-2609-001: 원산지코드 컬럼 추가"`)을 활용해 역으로 구성한다.
+
+1. GitHub Enterprise에서 완료된 CR ID를 커밋 메시지/PR 제목으로 검색한다:
+   `GET /search/commits?q=repo:{owner}/{repo}+"CR-2609-001"`
+2. 매칭된 커밋들의 diff에서 변경된 파일 경로를 추출한다.
+3. 파일 경로 → 코드 내 SQL/ORM 참조를 정적 분석해 실제로 접근한 테이블명을 뽑는다
+   (완전 자동화가 어려우면 표본 검수로 보완한다 — 상류 저장소가 `programs` 필드를
+   자동화 없이 수작업으로 채웠던 것과 같은 수준의 신뢰도로 시작해도 된다).
+4. 사전 분석 단계의 예상(`ImpactResult`)과 실제(`CRResolution`)를 비교해 다르면
+   `notes`에 그 차이를 기록한다 — 이 기록 자체가 "영향 범위 분석 누락"이 실제로 발생했던
+   증거이자, 시스템이 잡아내야 할 목표가 된다.
+
+### 검증
+
+```bash
+python -c "
+import json
+from src.models.resolution import CRResolution
+data = json.load(open('data/real/cr_resolutions.json', encoding='utf-8'))
+resolutions = [CRResolution(**item) for item in data]
+print(f'{len(resolutions)}건 검증 통과')
+"
+```
+
+---
+
 ## 실데이터 적용 체크리스트
 
 - [ ] 4개 소스 모두 `data/real/`에 목업과 동일한 파일명·구조로 저장했다
+- [ ] `cr_resolutions.json`(Ground Truth)을 완료된 CR 표본에 대해 확보했다
 - [ ] 각 소스의 "검증" 절차를 통과했다 (Pydantic/AST/JSON 스키마 오류 0건)
 - [ ] 민감정보(요청자 개인정보·접속 토큰·API 키)를 마스킹했다
 - [ ] `cr_type` 파생 규칙(두드림에 원본 필드가 없는 경우)의 라벨링 결과를 표본 검수했다
@@ -229,7 +277,8 @@ print(f\"{len(schema['tables'])}개 테이블 검증 통과\")
 
 ## 참고 문서
 
-- `docs/PRD.md` — DR-004(목업 데이터셋)·CO-005(목업 기반 PoC)·QR-006(커넥터 이식성)
-- `docs/ARCHITECTURE.md` — AD-006(벡터 스토어)·AD-012(청킹 전략, Confluence 헤딩 결함)
+- `docs/PRD.md` — DR-004(목업 데이터셋)·DR-007(Ground Truth 연계)·CO-005(목업 기반 PoC)·QR-006(커넥터 이식성)
+- `docs/ARCHITECTURE.md` — AD-006(벡터 스토어)·AD-012(청킹 전략, Confluence 헤딩 결함)·AD-013(Ground Truth·의도적으로 불완전한 목업)
+- `docs/DATA-AI-STRATEGY.md` — 이 가이드가 다루는 데이터 구조가 왜 그것만으로는 부족한지에 대한 근본 분석
 - `src/connectors/base.py` — 이 문서가 채우는 데이터를 실제로 소비하는 인터페이스
 - `CLAUDE.md` — 상류 저장소의 "임의 필드 추정" 실수 사례

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from src.models import AnalysisReport, CRInfo, CRType, GateResult, ImpactResult, SearchHit
+from src.models import AnalysisReport, CRInfo, CRResolution, CRType, GateResult, ImpactResult, SearchHit
 
 
 def test_cr_info_requires_core_fields():
@@ -66,3 +66,23 @@ def test_analysis_report_composes_nested_models():
     assert report.hitl_status == "not_reached"
     assert report.impact.affected_tables == ["MATERIAL_MASTER"]
     assert len(report.similar_cases) == 1
+
+
+def test_cr_resolution_defaults_are_empty():
+    """DR-007: 두드림에는 없는 Ground Truth 모델. 필드가 없으면 빈 리스트/문자열로 시작한다."""
+    resolution = CRResolution(cr_id="CR-0001")
+    assert resolution.actual_affected_tables == []
+    assert resolution.actual_affected_programs == []
+    assert resolution.commit_refs == []
+    assert resolution.notes == ""
+
+
+def test_cr_resolution_captures_ground_truth():
+    resolution = CRResolution(
+        cr_id="CR-2609-005",
+        actual_affected_tables=["EQUIPMENT_STATUS_LOG", "EQUIPMENT_AUDIT_LOG"],
+        actual_affected_programs=["EquipmentMonitor"],
+        commit_refs=["d0e1f2a"],
+        notes="숨은 의존성 발견 사례",
+    )
+    assert "EQUIPMENT_AUDIT_LOG" in resolution.actual_affected_tables
