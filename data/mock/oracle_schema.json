@@ -1,0 +1,249 @@
+{
+  "_comment": "Mock Oracle Connector가 실제로 읽는 구조화 데이터. 실 운영 Oracle(ExaData, 약 2만 테이블)은 물리적 FK를 쓰지 않으므로(docs/DATA-AI-STRATEGY.md 검토 5), depends_on/referenced_by는 ALL_CONSTRAINTS 조회 결과가 아니라 '문서화된(documented) 관계' — 즉 어딘가에 드물게 기록되어 우연히 알려진 관계 — 를 뜻한다. get_dependencies()는 이 문서화된 관계만 반환하므로 대부분의 진짜 관계를 놓친다. find_related_by_naming()이 그 공백을 메우는 두 번째 신호다. data/mock/oracle_ddl.sql과 항상 일치시킬 것. 실데이터 전환 절차는 docs/DATA-GUIDE.md 참조.",
+  "_noise_tables_comment": "HR_EMPLOYEE·HR_ATTENDANCE_LOG·FINANCE_INVOICE·VENDOR_MASTER·CONTRACT_MASTER·SYSTEM_AUDIT_LOG는 도메인과 무관한 노이즈다. HR_ATTENDANCE_LOG(status/logged_at)·FINANCE_INVOICE(status)·SYSTEM_AUDIT_LOG(_AUDIT_LOG 접미사)는 명명 규칙 검색 시 거짓양성을 유발하도록 의도적으로 설계됨. PURCHASE_ORDER·WAREHOUSE_MASTER는 반대로 documented에는 없지만 명명 규칙으로는 발견되는 '진짜' 관계다 — 20,000테이블 규모에서 문서화가 불완전하다는 것의 축소판.",
+  "tables": {
+    "PROCESS_MASTER": {
+      "columns": [
+        {"name": "process_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "process_name", "type": "VARCHAR2(100)", "nullable": false}
+      ],
+      "depends_on": [],
+      "referenced_by": ["PRODUCTION_SCHEDULE"],
+      "programs": []
+    },
+    "MATERIAL_MASTER": {
+      "columns": [
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_name", "type": "VARCHAR2(200)", "nullable": false},
+        {"name": "origin_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": ["MATERIAL_STOCK", "BOM_ITEM", "QUALITY_INSPECTION", "DRAWING_MASTER"],
+      "programs": ["MaterialService"]
+    },
+    "MATERIAL_STOCK": {
+      "columns": [
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "warehouse_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "quantity", "type": "NUMBER", "nullable": false},
+        {"name": "safety_stock_qty", "type": "NUMBER", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER"],
+      "referenced_by": [],
+      "programs": ["MaterialService"]
+    },
+    "PRODUCTION_SCHEDULE": {
+      "columns": [
+        {"name": "schedule_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "process_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "planned_qty", "type": "NUMBER", "nullable": false},
+        {"name": "actual_qty", "type": "NUMBER", "nullable": true}
+      ],
+      "depends_on": ["PROCESS_MASTER"],
+      "referenced_by": ["WORK_ORDER"],
+      "programs": ["ProductionScheduler"]
+    },
+    "WORK_ORDER": {
+      "columns": [
+        {"name": "order_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "schedule_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "status", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": ["PRODUCTION_SCHEDULE"],
+      "referenced_by": ["WORK_ORDER_HISTORY"],
+      "programs": ["WorkOrderManager"]
+    },
+    "WORK_ORDER_HISTORY": {
+      "columns": [
+        {"name": "history_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "order_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "old_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "new_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "changed_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["WORK_ORDER"],
+      "referenced_by": [],
+      "programs": ["WorkOrderManager"]
+    },
+    "BOM_ITEM": {
+      "columns": [
+        {"name": "item_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "parent_item_id", "type": "VARCHAR2(20)", "nullable": true},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "valid_from", "type": "DATE", "nullable": true},
+        {"name": "valid_to", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER", "BOM_ITEM"],
+      "referenced_by": ["BOM_ITEM"],
+      "programs": ["BomService"]
+    },
+    "DEFECT_TYPE_CODE": {
+      "columns": [
+        {"name": "defect_type_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "defect_type_name", "type": "VARCHAR2(100)", "nullable": false}
+      ],
+      "depends_on": [],
+      "referenced_by": ["QUALITY_INSPECTION"],
+      "programs": []
+    },
+    "QUALITY_INSPECTION": {
+      "columns": [
+        {"name": "inspection_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "inspection_date", "type": "DATE", "nullable": false},
+        {"name": "defect_type", "type": "VARCHAR2(50)", "nullable": true},
+        {"name": "defect_type_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER", "DEFECT_TYPE_CODE"],
+      "referenced_by": [],
+      "programs": ["QualityInspectionService"]
+    },
+    "EQUIPMENT_MASTER": {
+      "columns": [
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_name", "type": "VARCHAR2(100)", "nullable": false},
+        {"name": "owner_dept_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": ["EQUIPMENT_STATUS_LOG", "EQUIPMENT_MAINTENANCE"],
+      "programs": ["EquipmentMonitor"]
+    },
+    "EQUIPMENT_STATUS_LOG": {
+      "columns": [
+        {"name": "log_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "status", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "duration_min", "type": "NUMBER", "nullable": false},
+        {"name": "logged_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["EQUIPMENT_MASTER"],
+      "referenced_by": [],
+      "programs": ["EquipmentMonitor"]
+    },
+    "EQUIPMENT_MAINTENANCE": {
+      "columns": [
+        {"name": "maintenance_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "cycle_unit", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "next_due_date", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["EQUIPMENT_MASTER"],
+      "referenced_by": [],
+      "programs": ["EquipmentMonitor"]
+    },
+    "EQUIPMENT_AUDIT_LOG": {
+      "_comment": "⚠️ 의도적으로 불완전: docs/DATA-AI-STRATEGY.md 검토 2. EquipmentMonitor가 실제로 쓰기를 하지만 FK가 없어 depends_on/referenced_by/programs가 전부 비어 있다 — Oracle 딕셔너리 조회만으로는 EQUIPMENT_MASTER와의 관계를 알 수 없다. 코드 검색(GitHubMockConnector.search_code)으로만 발견된다.",
+      "columns": [
+        {"name": "audit_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "equipment_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "old_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "new_status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "logged_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": [],
+      "programs": []
+    },
+    "DRAWING_MASTER": {
+      "columns": [
+        {"name": "drawing_no", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": true},
+        {"name": "revision_no", "type": "NUMBER", "nullable": true},
+        {"name": "revision_date", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["MATERIAL_MASTER"],
+      "referenced_by": [],
+      "programs": []
+    },
+
+    "HR_EMPLOYEE": {
+      "_comment": "순수 노이즈 — 도메인과 무관한 인사 테이블.",
+      "columns": [
+        {"name": "employee_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "name", "type": "VARCHAR2(50)", "nullable": false},
+        {"name": "dept_code", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": ["HR_ATTENDANCE_LOG"],
+      "programs": []
+    },
+    "HR_ATTENDANCE_LOG": {
+      "_comment": "거짓양성 유발용 — EQUIPMENT_STATUS_LOG와 컬럼명(status, logged_at)이 우연히 같다. employee_id ≠ equipment_id이므로 정밀한 매칭이면 걸러져야 한다.",
+      "columns": [
+        {"name": "employee_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "status", "type": "VARCHAR2(10)", "nullable": true},
+        {"name": "logged_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": ["HR_EMPLOYEE"],
+      "referenced_by": [],
+      "programs": []
+    },
+    "FINANCE_INVOICE": {
+      "_comment": "거짓양성 유발용 — status 컬럼명이 범용적이라 여러 도메인과 충돌한다.",
+      "columns": [
+        {"name": "invoice_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "customer_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "amount", "type": "NUMBER", "nullable": false},
+        {"name": "status", "type": "VARCHAR2(10)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": [],
+      "programs": []
+    },
+    "VENDOR_MASTER": {
+      "_comment": "순수 노이즈.",
+      "columns": [
+        {"name": "vendor_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "vendor_name", "type": "VARCHAR2(100)", "nullable": false}
+      ],
+      "depends_on": [],
+      "referenced_by": ["CONTRACT_MASTER", "PURCHASE_ORDER"],
+      "programs": []
+    },
+    "CONTRACT_MASTER": {
+      "_comment": "순수 노이즈.",
+      "columns": [
+        {"name": "contract_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "vendor_id", "type": "VARCHAR2(20)", "nullable": false}
+      ],
+      "depends_on": ["VENDOR_MASTER"],
+      "referenced_by": [],
+      "programs": []
+    },
+    "PURCHASE_ORDER": {
+      "_comment": "⚠️ 진짜 관계이지만 documented(depends_on/referenced_by)에는 없다 — material_id 컬럼으로 MATERIAL_MASTER와 실제 연관되나 어디에도 기록되지 않았다. find_related_by_naming('material_id')로만 발견 가능.",
+      "columns": [
+        {"name": "po_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "vendor_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "material_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "quantity", "type": "NUMBER", "nullable": false}
+      ],
+      "depends_on": [],
+      "referenced_by": [],
+      "programs": []
+    },
+    "WAREHOUSE_MASTER": {
+      "_comment": "⚠️ 진짜 관계이지만 documented에는 없다 — warehouse_code로 MATERIAL_STOCK과 실제 연관되나 어디에도 기록되지 않았다. find_related_by_naming('warehouse_code')로만 발견 가능.",
+      "columns": [
+        {"name": "warehouse_code", "type": "VARCHAR2(10)", "nullable": false},
+        {"name": "warehouse_name", "type": "VARCHAR2(100)", "nullable": false},
+        {"name": "region", "type": "VARCHAR2(50)", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": [],
+      "programs": []
+    },
+    "SYSTEM_AUDIT_LOG": {
+      "_comment": "거짓양성 유발용 — EQUIPMENT_AUDIT_LOG와 '_AUDIT_LOG' 접미사가 같아 명명 규칙이 부정확하면 혼동될 수 있다. 실제로는 시스템 전역 감사 로그로 도메인과 무관.",
+      "columns": [
+        {"name": "log_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "actor_id", "type": "VARCHAR2(20)", "nullable": false},
+        {"name": "action", "type": "VARCHAR2(50)", "nullable": false},
+        {"name": "logged_at", "type": "DATE", "nullable": true}
+      ],
+      "depends_on": [],
+      "referenced_by": [],
+      "programs": []
+    }
+  }
+}

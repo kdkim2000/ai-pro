@@ -18,6 +18,8 @@
 | `docs/PRD.md` | 요구사항 정의서 (FR/PR/SR/QR/IR/DR/CO 53건) + 추진 일정 |
 | `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR 12건, 선택지·트레이드오프) |
 | `docs/TO-DO.md` | 실행 계획: Phase P0~P10, 이행 체크리스트 C1~C15 |
+| `docs/DATA-GUIDE.md` | 목업 데이터를 실제 사내 시스템 데이터로 동일 형식 전환하는 절차 |
+| `docs/DATA-AI-STRATEGY.md` | 데이터·AI 활용 근본 재검토 — AI가 실제로 기여하는 지점은 어디인가 |
 | `docs/작업현황.md` | 세션 인계 노트 |
 
 ## 개발 환경

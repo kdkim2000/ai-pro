@@ -1,1 +1,10 @@
-"""P1에서 구현: 두드림·GitHub·Confluence·Oracle Connector 추상화 + Mock. ARCHITECTURE.md AD-006 참조."""
+from src.connectors.base import ConfluenceConnector, DoodreamConnector, GitHubConnector, OracleConnector
+from src.connectors.factory import get_connector
+
+__all__ = [
+    "DoodreamConnector",
+    "GitHubConnector",
+    "ConfluenceConnector",
+    "OracleConnector",
+    "get_connector",
+]

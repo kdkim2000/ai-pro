@@ -13,6 +13,12 @@ langchain-core>=0.3.0
 numpy>=1.26.0
 sentence-transformers>=3.0.0
 
+# ── P2: 다중 언어 청킹 (ARCHITECTURE.md AD-014) ──
+# Java만 AST 청킹, 나머지(PowerBuilder/C++Builder/ASP/.NET)는 구조적 fallback.
+# 이 개발 환경에서는 설치 확인됨(2026-08-16) — 사내망 PyPI 미러 가용 여부는 별도 확인 필요,
+# 실패 시 Java도 fallback 청킹으로 강등(TO-DO.md §0 차선책 매트릭스).
+javalang>=0.13.0
+
 # ── P8: API ──
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0

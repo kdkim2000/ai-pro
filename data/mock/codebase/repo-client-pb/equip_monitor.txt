@@ -1,0 +1,45 @@
+// ============================================================
+// PowerBuilder 4GL 스크립트 (텍스트 export 표현 — 실제로는 .pbl 바이너리 라이브러리
+// 안에 저장되며, PowerBuilder IDE의 "Export Source" 기능으로만 텍스트화 가능하다.
+// 파서가 공개되어 있지 않아 AST 기반 청킹 대상이 아니다 — 고정 크기/구조적 fallback
+// 청킹 대상 (docs/ARCHITECTURE.md AD-014 참조).
+//
+// 설비 가동률 조회 DataWindow 및 관련 함수 — EquipmentMonitor 클라이언트 화면
+// (CR-2607-003 가동률 계산, CR-2608-005 임계값 설정 근거)
+// repo: repo-client-pb
+// ============================================================
+
+global type w_equip_monitor from window
+end type
+
+type dw_status_log from datawindow within w_equip_monitor
+end type
+
+// -- DataWindow SQL (equip_status_dw) --------------------------------------
+// SELECT equipment_id, status, duration_min
+//   FROM EQUIPMENT_STATUS_LOG
+//   WHERE equipment_id = :as_equipment_id
+// ---------------------------------------------------------------------------
+
+FUNCTION double uf_get_uptime_ratio (string as_equipment_id)
+	DOUBLE ld_total, ld_running
+	LONG ll_rows
+
+	dw_status_log.SetTransObject(SQLCA)
+	ll_rows = dw_status_log.Retrieve(as_equipment_id)
+
+	FOR ll_i = 1 TO ll_rows
+		ld_total = ld_total + dw_status_log.GetItemNumber(ll_i, "duration_min")
+		IF dw_status_log.GetItemString(ll_i, "status") = "가동" THEN
+			ld_running = ld_running + dw_status_log.GetItemNumber(ll_i, "duration_min")
+		END IF
+	NEXT
+
+	IF ld_total = 0 THEN RETURN 0.0
+	RETURN ld_running / ld_total
+END FUNCTION
+
+FUNCTION boolean uf_check_alert_threshold (string as_equipment_id, double ad_threshold)
+	// CR-2608-005: 임계값을 화면(uo_settings)에서 설정 가능하도록 변경됨
+	RETURN (uf_get_uptime_ratio(as_equipment_id) <= ad_threshold)
+END FUNCTION

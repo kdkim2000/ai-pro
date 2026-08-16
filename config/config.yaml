@@ -33,11 +33,24 @@ rag:
     doc_max_chars: 1000
     overlap: 100
 
+# GitHub 코드는 사전 색인하지 않는다(ARCHITECTURE.md AD-019 — 100개 저장소·2만 화면을
+# 로컬에 내려받아 색인하는 구성 자체가 비효율적이라는 재검토 결과, GitHub MCP
+# search_code/get_file_contents를 실시간 조회하는 방식으로 대체). 아래는 그 대신
+# "라이브 후보에 자체 BM25/Dense/RRF/Reranker를 재적용하는" 2단계 파이프라인 파라미터다.
+github_live:
+  # 스코핑 우선(AD-018 유지): CR 단서로 좁힐 저장소 수
+  scoped_repo_max: 10
+  # 1단계 — search_code로 가져올 라이브 후보 수(사전 색인이 아니므로 매 질의마다 호출)
+  candidate_pool_size: 30
+  # 2단계 — 이 후보 집합에 한해 재계산하는 BM25/Dense 가중치. 사전 색인이 없으므로
+  # rag.bm25_weight/dense_weight(전역 기본값, 두드림·Confluence용)와 별도로 관리한다.
+  bm25_weight: 0.5
+  dense_weight: 0.5
+
 vectordb:
   provider: local
   collections:
-    github_code:
-      top_k: 5
+    # cr_history·confluence_docs만 사전 색인 대상이다 — github_code 컬렉션은 없다(AD-019).
     confluence_docs:
       top_k: 5
     cr_history:
