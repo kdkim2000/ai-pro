@@ -1,0 +1,22 @@
+# ── P0: 기반 (설정 로더) ──
+pydantic>=2.0.0
+pyyaml>=6.0.0
+python-dotenv>=1.0.0
+structlog>=24.0.0
+httpx>=0.27.0
+
+# ── P4: 오케스트레이션 (LangGraph는 그래프 실행 엔진으로만 사용, ARCHITECTURE.md AD-001) ──
+langgraph>=0.2.0
+langchain-core>=0.3.0
+
+# ── P2~P3: 검색 파이프라인 (BM25·RRF·게이트는 자체 구현, 이 라이브러리들은 임베딩·재정렬 모델 로딩용) ──
+numpy>=1.26.0
+sentence-transformers>=3.0.0
+
+# ── P8: API ──
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+
+# ── 테스트 ──
+pytest>=8.0.0
+pytest-asyncio>=0.23.0

@@ -1,0 +1,58 @@
+# 전 모듈이 이 파일을 통해서만 파라미터를 읽는다 (CLAUDE.md 원칙 P4 / PRD QR-007).
+# 값을 바꾸면 코드를 수정하지 않고도 동작이 바뀌어야 한다. 하드코딩 금지.
+#
+# ${VAR} 형식은 환경변수로 치환된다 (src/config/loader.py).
+# ${VAR:-기본값} 형식은 환경변수가 없을 때 기본값을 사용한다.
+
+llm:
+  provider: "${LLM_PROVIDER:-mock}"
+  temperature: 0.0
+  max_tokens: 4096
+  timeout: 60
+
+embedding:
+  provider: "${LLM_PROVIDER:-mock}"
+  model: "paraphrase-multilingual-MiniLM-L12-v2"
+  batch_size: 32
+  cache_ttl_seconds: 3600
+
+rag:
+  # 하이브리드 검색 가중 RRF 융합 (ARCHITECTURE.md AD-003)
+  bm25_weight: 0.3
+  dense_weight: 0.7
+  rrf_k: 60
+  # BM25 파라미터 (ARCHITECTURE.md AD-002)
+  bm25_k1: 1.5
+  bm25_b: 0.75
+  # 재정렬 (ARCHITECTURE.md AD-004) — 3단 fallback: cross_encoder → llm → identity
+  reranker_model: "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+  reranker_top_k: 10
+  final_top_k: 5
+  chunk:
+    code_max_chars: 1500
+    doc_max_chars: 1000
+    overlap: 100
+
+vectordb:
+  provider: local
+  collections:
+    github_code:
+      top_k: 5
+    confluence_docs:
+      top_k: 5
+    cr_history:
+      top_k: 3
+
+gate:
+  # P6에서 작성 (사전분석 2단계: requirement · impact_analysis)
+  config_path: "config/gate_rules.yaml"
+  max_gate_attempts: 3
+  confidence_threshold: 0.5
+
+agent:
+  max_steps: 25
+  timeout_seconds: 120
+
+logging:
+  level: INFO
+  format: json
