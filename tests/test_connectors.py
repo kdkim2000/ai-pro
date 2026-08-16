@@ -66,7 +66,8 @@ class TestDoodreamMockConnector:
 class TestGitHubMockConnector:
     """운영 코드베이스는 Java·PowerBuilder·C++Builder·.NET·ASP가 섞인 폴리글랏 저장소
     ~100개다(docs/DATA-AI-STRATEGY.md 검토 4·6). 여기서는 언어 스택별 대표 저장소
-    6개를 표본으로 색인한다."""
+    6개를 표본으로 서빙한다. 이 커넥터는 사전 색인 대상이 아니라 GitHub MCP의 라이브
+    조회(search_code 등)를 흉내낸다(ARCHITECTURE.md AD-019)."""
 
     def setup_method(self):
         self.conn = GitHubMockConnector()
@@ -75,28 +76,23 @@ class TestGitHubMockConnector:
         hits = self.conn.search_code("MATERIAL_STOCK")
         assert len(hits) > 0
         assert any("material" in h["file_path"].lower() for h in hits)
+        assert all("sha" in h for h in hits)
 
-    def test_list_files_spans_multiple_language_extensions(self):
-        files = self.conn.list_files()
-        assert len(files) >= 8
-        extensions = {f.rsplit(".", 1)[-1] for f in files}
-        # Java(레거시 코어+API 게이트웨이), C#(.NET), C++(Builder), asp(classic ASP), txt(PowerBuilder)
-        assert {"java", "cs", "cpp", "asp", "txt"}.issubset(extensions)
+    def test_search_repositories_scopes_by_keyword(self):
+        """AD-018 스코핑 우선: CR 단서로 100개 전체가 아니라 관련 저장소만 좁힌다."""
+        repos = self.conn.search_repositories("EQUIPMENT_AUDIT_LOG")
+        assert repos == ["repo-desktop-cpp"]
 
-    def test_list_repos_returns_representative_sample_not_all_100(self):
-        """docs/ARCHITECTURE.md AD-016: 실제 ~100개 저장소 중 언어 스택별 대표 표본만 색인한다."""
-        repos = self.conn.list_repos()
-        assert len(repos) == 6
-        assert "repo-legacy-core" in repos  # Java Spring 1.0
-        assert "repo-api-gateway" in repos  # SpringBoot
-        assert "repo-client-pb" in repos  # PowerBuilder
-        assert "repo-desktop-cpp" in repos  # C++ Builder
-        assert "repo-intranet-asp" in repos  # classic ASP
-        assert "repo-util-dotnet" in repos  # .NET
+    def test_get_file_contents_directory_listing_spans_multiple_language_extensions(self):
+        entries = self.conn.get_file_contents("repo-legacy-core")
+        assert len(entries) >= 2
+        assert all(e["path"].startswith("repo-legacy-core/") for e in entries)
 
-    def test_read_file_returns_content(self):
-        files = self.conn.list_files()
-        content = self.conn.read_file(files[0])
+    def test_get_file_contents_returns_file_content(self):
+        entries = self.conn.get_file_contents("repo-legacy-core")
+        first_path = entries[0]["path"].split("/", 1)[1]
+        content = self.conn.get_file_contents("repo-legacy-core", path=first_path)
+        assert isinstance(content, str)
         assert len(content) > 0
 
     def test_hidden_dependency_is_discoverable_via_code_search(self):
@@ -115,6 +111,21 @@ class TestGitHubMockConnector:
         hits = self.conn.search_code("WAREHOUSE_MASTER")
         assert len(hits) > 0
         assert any(h["repo"] == "repo-legacy-core" for h in hits)
+
+    def test_list_commits_filters_by_repo(self):
+        commits = self.conn.list_commits("repo-legacy-core")
+        assert len(commits) >= 1
+        assert all("repo-legacy-core" in c["repos"] for c in commits)
+
+    def test_get_commit_returns_none_when_repo_not_involved(self):
+        assert self.conn.get_commit("repo-util-dotnet", "a1b2c3d") is None
+
+    def test_get_commit_hidden_dependency_spans_two_repos(self):
+        """CR-2609-005 Ground Truth: 사전 분석에서 예상 못한 EQUIPMENT_AUDIT_LOG
+        영향이 커밋의 변경 파일 목록에서도 두 저장소에 걸쳐 확인된다."""
+        commit = self.conn.get_commit("repo-desktop-cpp", "d0e1f2a")
+        assert commit is not None
+        assert set(commit["repos"]) == {"repo-client-pb", "repo-desktop-cpp"}
 
 
 class TestConfluenceMockConnector:

@@ -459,3 +459,98 @@ Retrieve하는 것이 가능한 계획인가? 약 60명 인력이 운영하면�
   (Java 한정 신호이므로 다른 언어와의 형평성 문제를 먼저 검토해야 한다).
 - `SearchHit.metadata`의 `indexed_at`/`stale` 필드는 P3 구현 시점에 실제로 채워 넣는다 —
   이번 라운드는 설계 반영까지이며 구현은 하지 않았다.
+
+---
+
+# 5차 검토 — GitHub 코드는 사전 색인하지 않는다: GitHub MCP 실시간 조회로 전환 (2026-08-16)
+
+## 문제 제기
+
+사용자가 4차 검토(AD-018)에 대해 다시 문제를 제기했다: "여전히 고민인 부분은
+Repository의 소스코드가 방대한데 이것을 RAG로 구성하는 것이 타당한가. 레파지토리 100개
+전체 다운로드는 매우 비효율적인 RAG 구성 시간이 소요되며 약 2만여 개 화면에 대한 소스를
+DB로 구성하기가 쉽지 않아 보인다. GitHub MCP 등을 활용할 수 있는 방법을 검토하라. 다만
+RAG는 여전히 유용한 주제이니, 다른 내용(CR 이력·Confluence)은 RAG를 활용하고 GitHub
+내용은 MCP를 활용하는 방안을 검토하라."
+
+4차 검토의 결론(AD-018)은 "코드도 로컬에 사전 색인하되 BM25를 주력으로 삼는다"는
+절충안이었다. 이번 문제 제기는 그 절충안 자체가 여전히 "100개 저장소·2만 화면을
+로컬에 옮겨와야 한다"는 전제를 깔고 있음을 지적한 것이다.
+
+## 확인한 사실 — GitHub MCP는 이미 라이브 검색을 1급 tool로 제공한다
+
+사용자가 제공한 실제 사내 참조 문서("GitHub MCP Tools — AI 활용 가이드", ProjectView
+위키)를 Playwright로 확인했다(세션이 한 차례 자동 로그아웃되어 재접속 후 확인 — 3차
+검토 때의 Confluence MCP 확인과 같은 패턴). 핵심 발견:
+
+- `mcp__github__` 접두사의 약 77개 tool, 10개 카테고리(Issues 12·PR 13·Reviews 5·
+  Repositories 16·Workflows 14·Discussions 4·Notifications 6·Users/Orgs 5·Code
+  Search 1·Gists 3).
+- **`search_code`** — "GitHub 전체 코드 검색"을 명시적으로 제공하는 1급 tool. 자체
+  검색 구문(`content:Skill language:Java repo:org/repo`)을 지원한다. 사전 색인이
+  아니라 GitHub 자신의 라이브 색인을 그대로 조회한다.
+- **`get_file_contents`** — 파일/디렉터리 내용을 실시간으로 조회한다.
+- **`search_repositories`** — 저장소 검색(스코핑에 활용 가능).
+- **`list_commits`/`get_commit`** — 커밋 이력·상세(변경 파일 포함) 조회.
+- 사내 GitHub(`code.sdsdev.co.kr`)는 `owner="shici"`로 접근한다.
+
+## 재검토 — AD-018의 절충안을 대체한다
+
+AD-018이 걱정했던 문제(재임베딩 비용·chunk_id 안정성·배치 주기 신선도)는 전부
+**"로컬에 사전 색인을 만든다"는 전제에서 발생했다.** 그 전제 자체를 제거하면 문제가
+구조적으로 사라진다:
+
+- 로컬 다운로드·저장 비용 없음 — 사용자가 지적한 "비효율적인 구성 시간"·"2만 화면
+  DB 구성 어려움"이 원천 해소된다.
+- 재임베딩 비용 없음 — 매 질의가 라이브 조회이므로 "다시 임베딩해야 하는 대상"
+  자체가 없다.
+- 신선도 문제 없음 — `search_code`는 GitHub의 현재 상태를 그대로 반영한다.
+
+## 제한사항 2번과의 관계 — 오히려 준수를 강화한다
+
+`search_code`의 원시 결과를 그대로 최종 응답으로 쓰면 제한사항 2번("단순 API 호출
+결과를 그대로 사용")에 정면으로 저촉된다. 이를 피하기 위해 **2단계 파이프라인**으로
+구성했다: 1단계(`search_code`)는 후보 생성(recall)일 뿐이고, 2단계에서 **우리가 자체
+구현한 BM25·Dense·RRF·Reranker**를 그 후보 집합에 재적용해 최종 순위를 결정한다.
+사전 색인 코퍼스가 아니라 "매 질의마다 라이브로 받은 수십 건"에 적용되는 것일 뿐,
+C6·C7·C8(자체 구현 요구)은 형태를 유지한다 — 오히려 "GitHub가 준 결과를 그대로 쓰지
+않는다"는 것을 코드 구조로 증명하는 형태가 되었다.
+
+## 결론
+
+RAG(사전 색인 + 자체 하이브리드 검색)는 폐기하지 않는다 — 사용자의 말대로 "RAG는
+여전히 유용한 주제"다. 다만 **소스별로 다르게 적용한다**: 변경이 느린 CR 이력·
+Confluence 문서는 기존 배치 사전 색인 그대로(AD-017 그대로 유효), 변경이 빠른 GitHub
+코드는 사전 색인을 생략하고 GitHub MCP 실시간 조회 + 자체 재순위화로 전환한다
+(`ARCHITECTURE.md` AD-019).
+
+## 5차 문서 갱신
+
+- `docs/ARCHITECTURE.md`: **AD-019** 신규(GitHub 코드는 사전 색인하지 않는다). §7
+  기각 대안 2건, §8 추적성 3건 추가. ADR 18건 → 19건, v0.6.
+- `src/connectors/base.py`: `GitHubConnector` 전면 재설계 — `search_code`/
+  `get_file_contents`/`search_repositories`/`list_commits`/`get_commit` 5개
+  메서드로 교체(실제 MCP tool 1:1 대응). 기존 `list_files`/`read_file`/`list_repos`
+  폐기.
+- `src/connectors/mock/github_mock.py`: 전면 재작성. `data/mock/commits.json` 신규
+  (커밋 이력 픽스처 — CR-2609-005 커밋이 `repo-client-pb`·`repo-desktop-cpp` 두
+  저장소에 걸쳐 있어 "숨은 의존성이 커밋 파일 목록에서도 드러난다"는 것을 고정).
+- `tests/test_connectors.py`: GitHub 테스트 재작성(9건) — 스코핑·라이브 조회·커밋
+  역추적 검증 포함. 전체 **54개 테스트 통과**.
+- `docs/PRD.md`: `IR-002`를 REST에서 **GitHub MCP 전용**으로 갱신(IR-003의 Confluence
+  MCP 갱신과 동일한 패턴).
+- `docs/DATA-GUIDE.md` §2: 전면 재작성 — "저장소 다운로드 절차"를 폐기하고 "GitHub MCP
+  실시간 조회 절차"로 교체.
+- `config/config.yaml`: `vectordb.collections.github_code` 제거, `rag.github_live`
+  절 신설(스코핑 상한·라이브 후보 수·2단계 BM25/Dense 가중치).
+- `docs/TO-DO.md`: P2 범위를 2개 컬렉션(CR 이력·Confluence)으로 축소, P3에 GitHub
+  라이브 파이프라인 작업 항목 추가, C5·§0 리스크 행 갱신.
+
+## 남은 질문 — 다음 단계에서 판단할 것
+
+- `github_live.bm25_weight/dense_weight`(0.5/0.5)가 적정한지는 P7 Ablation에서 검증한다.
+- 실제 GitHub MCP의 `search_code` rate limit/페이징 정책은 사내 참조 문서에 명시되지
+  않았다 — 실 연동 시 확인이 필요하다(Confluence MCP처럼 "동시 5개 권장" 같은 구체적
+  제약이 GitHub MCP 문서에는 없었다).
+- `github_live.candidate_pool_size`(30)가 재순위화 품질과 지연시간의 적정 균형점인지도
+  P7에서 실측한다.

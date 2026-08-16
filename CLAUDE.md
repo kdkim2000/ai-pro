@@ -25,7 +25,7 @@ docs/과제계획서.md (제안·심사 기준)  →  실제 구현 + 측정  �
 | `docs/평가기준.md` | 심사 기준. 3개 평가항목 + **제한사항 4가지** | 불변 |
 | `docs/과제계획서.md` | 제안서. ProjectView 위키 최종 제출본 | 불변(수정 시 위키 동기화 필요) |
 | `docs/PRD.md` | 요구사항 정의서 (FR/PR/SR/QR/IR/DR/CO **56건**) + 추진 일정(마감 2026-10-30) | 진행하며 갱신 |
-| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR **18건**, 선택지·트레이드오프) | 진행하며 갱신 |
+| `docs/ARCHITECTURE.md` | 아키텍처 결정 기록 (ADR **19건**, 선택지·트레이드오프) | 진행하며 갱신 |
 | `docs/TO-DO.md` | **실행 계획**. Phase P0~P10, 이행 체크리스트 C1~C15 | 진행하며 갱신 |
 | `docs/DATA-GUIDE.md` | 목업 데이터를 실제 사내 시스템 데이터로 동일 형식 전환하는 절차 | 진행하며 갱신 |
 | `docs/DATA-AI-STRATEGY.md` | **데이터·AI 활용 근본 재검토** — 왜 목업이 그대로는 부족한지, AI가 실제로 기여하는 지점은 어디인지 | 원칙 문서, 안정적 |
@@ -103,6 +103,18 @@ Oracle은 ExaData 통합 DB(약 2만 테이블)이고 **직접 접속이 불가*
 저비용)으로 Dense는 저빈도 큐레이션 대상에 한정하며, 최종 후보만 GitHub API로 라이브
 재조회해 신선도를 확인한다. 이것도 P1처럼 "무대를 정교화"가 아니라 **P2/P3의 설계
 방향 자체를 바꾼 것**이다 — §0 자문 원칙과 동일한 선상의 재검토다.
+
+**추가 재검토(2026-08-16, 같은 날 재문제제기)**: 사용자가 "100개 저장소·2만 화면을
+로컬에 다운로드해 색인하는 것 자체가 비효율적"이라고 다시 지적했고, 실제 사내 참조
+문서("GitHub MCP Tools — AI 활용 가이드")를 확인한 결과 GitHub MCP가 `search_code`
+(GitHub 전체 라이브 코드 검색)·`get_file_contents`를 이미 1급 tool로 제공함을 확인했다.
+**결론을 한 단계 더 밀어붙였다: GitHub 코드는 사전 색인 자체를 생략한다**(`ARCHITECTURE.md`
+AD-019). CR 이력·Confluence는 기존 RAG(사전 색인 + 자체 하이브리드 검색) 그대로 두고,
+GitHub 코드만 `search_code`로 라이브 후보를 받아 그 위에 자체 BM25/Dense/RRF/Reranker를
+재적용하는 2단계 파이프라인으로 바꿨다 — "GitHub 결과를 그대로 쓰지 않는다"를 코드
+구조로 증명해 제한사항 2번 준수를 오히려 강화한다. `GitHubConnector` 인터페이스를
+`search_code`/`get_file_contents`/`search_repositories`/`list_commits`/`get_commit`
+5개로 전면 교체했다(실제 MCP tool 1:1 대응).
 
 **사용자 확정(2026-08-16)**: ① Confluence MCP는 이 개발 세션에서 접속 불가. 사용자가
 제공한 실제 사내 위키 문서("Confluence MCP Tools — AI 활용 가이드")를 확인한 결과,

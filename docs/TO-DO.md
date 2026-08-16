@@ -50,7 +50,7 @@
 | **3신호(문서화·명명규칙·코드증거) 종합의 정밀도가 낮게 나옴** | LLM 프롬프트에 신호별 가중치를 명시하고, 최종 신뢰도가 임계값 미만이면 자동 HITL 에스컬레이션(원칙에 이미 있음). 골든셋으로 임계값 튜닝 |
 | **목업을 더 정교화하고 싶은 유혹** | 매 결정마다 자문: "이게 검색/Skill/평가 로직 자체를 개선하는가, 목업을 더 그럴듯하게 만들 뿐인가?" 후자면 스킵하고 P10의 "한계" 서술로 남긴다 |
 | 개발 동결일(10-22)까지 전 범위를 못 끝냄 | 필수(P2·P3·P5·P6·P7) vs 여력 시(P8·P9) 우선순위를 지킨다(§10 "범위 초과" 리스크와 동일) |
-| **코드 소스가 60명·일 수십 PR로 상시 변경되어 전량 배치 재임베딩이 신선도를 못 따라감** | 저장소 스코핑 우선(CR 단서로 3~10개만 추림) + 코드는 BM25 주력(증분 갱신 저비용)·Dense는 저빈도 큐레이션 대상 한정 + 상위 후보만 라이브 재조회. `ARCHITECTURE.md` AD-018, `config.yaml`의 `github_code` 컬렉션별 가중치로 이미 반영 |
+| **코드 소스가 60명·일 수십 PR로 상시 변경되어 전량 배치 재임베딩이 신선도를 못 따라감** + **100개 저장소·2만 화면을 로컬에 내려받아 색인하는 구성 자체가 비효율적** | **GitHub 코드는 사전 색인을 아예 생략한다** — 스코핑(`search_repositories`) → GitHub MCP `search_code`로 라이브 후보 생성 → 그 후보에 자체 BM25/Dense/RRF/Reranker 재적용 → `get_file_contents`로 최종 확인. `ARCHITECTURE.md` AD-018(스코핑 원칙)→**AD-019(사전 색인 생략, 확정)**, `GitHubConnector` 인터페이스·`config.yaml`의 `github_live` 절로 반영 완료 |
 
 ---
 
@@ -145,7 +145,7 @@ docs/결과보고서.md (증빙)
 | C2 | LangGraph 상태머신 DAG + CR 유형 3분기(신규/변경/DB변경) | 개선방법·AI기술② | 이식 가능 | P4 |
 | C3 | HITL 중단점 `interrupt()` — 리포트 검수 지점 | 개선방법·AI기술② | 이식 가능 (결함 수정) | P4 |
 | C4 | 에러 복구 — 오류 노드 + 재시도 + 신뢰도 에스컬레이션 | AI기술② | 이식 가능 | P4 |
-| C5 | 청크 전략 3종 — 코드 AST(**Java만**) / 문서 Markdown 헤딩 / CR 건단위, **비-Java 언어는 구조적 fallback** | AI기술①·최적화 | 설계 원칙 확정(AD-014), T2-1 청킹 골격 참고 | P2 |
+| C5 | 청크 전략 3종 — 코드 AST(**Java만**, 사전 색인이 아니라 P3 라이브 후보 재순위화 시 즉석 적용, AD-019) / 문서 Markdown 헤딩 / CR 건단위, **비-Java 언어는 구조적 fallback** | AI기술①·최적화 | 설계 원칙 확정(AD-014), T2-1 청킹 골격 참고 | P2·P3 |
 | C6 | **하이브리드 검색 — BM25 0.3 + Dense 0.7 가중 RRF** | AI기술①·최적화 | ❌ **전무** | **P3** |
 | C7 | **순수 Python BM25 직접 구현** (라이브러리 미가용 대비) | 최적화 | ❌ **전무** | **P3** |
 | C8 | **Cross-encoder Reranker + 3단 fallback** | AI기술①·최적화 | ❌ **전무** | **P3** |
@@ -308,32 +308,25 @@ P0 → P1 → P2 → P3 ─┐
 
 ### P2. 인덱싱 파이프라인
 
-> **2차 재검토로 범위 변경됨** (`docs/DATA-AI-STRATEGY.md` 검토 4, `ARCHITECTURE.md`
-> AD-014): 운영 코드베이스에 Python은 없다. 코드 청킹의 주력은 **Java**이고, 나머지
-> 언어(PowerBuilder·C++Builder·ASP·.NET)는 언어 무관 구조적 fallback으로 처리한다.
+> **3차 재검토로 범위 재축소됨** (`docs/DATA-AI-STRATEGY.md` 5차 검토,
+> `ARCHITECTURE.md` AD-019): **GitHub 코드는 더 이상 사전 색인 대상이 아니다.**
+> 100개 저장소·2만여 화면을 로컬에 내려받아 색인하는 구성 자체가 비효율적이라는
+> 재검토 결과, GitHub MCP `search_code`를 실시간 조회하는 방식으로 대체했다 — 사전
+> 색인 컬렉션은 **두드림 CR 이력·Confluence 문서 2개**로 줄어든다. 코드 청킹은
+> P3의 "라이브 후보 재순위화" 단계에서 즉석으로 수행한다(아래 참조).
 
 **작업**
 
-- [ ] 청킹 3종 이식 및 결함 수정
-  - **코드 — Java**: AST 파싱(`javalang`/`tree-sitter-java`), 함수·클래스 단위.
-    **사내망 설치 가능 여부를 착수 시점에 먼저 검증** — 실패 시 fallback으로 강등
-  - **코드 — Java 외 전체**(PowerBuilder·C++Builder·ASP·.NET): 언어 무관 구조적
-    fallback(함수/프로시저 키워드 정규식 우선 분할, 실패 시 고정 크기), 확장자로 언어 태깅
+- [ ] 청킹 2종 이식 및 결함 수정 (코드는 P2가 아니라 P3에서 즉석 처리, 아래 참조)
   - **문서**: Markdown 헤딩 섹션 단위 (Confluence는 HTML→마크다운 변환 순서 주의, AD-012)
   - **CR 이력**: 건 단위
-- [ ] `data/mock/codebase/repo-*/`(6개 저장소, 5개 언어)로 위 청킹 전략 검증 — 최소
-      Java 1건 + fallback 대상 언어 1건 이상에서 청크가 실제로 생성되는지 확인
 - [ ] 임베딩 Provider 추상화 (mock / sentence-transformers / OpenAI)
-- [ ] 로컬 벡터 스토어 (numpy + sqlite), 3개 컬렉션 분리
+- [ ] 로컬 벡터 스토어 (numpy + sqlite), **2개 컬렉션**(`confluence_docs`·`cr_history`) 분리
 - [ ] 결정적 chunk_id 기반 멱등 업서트 (재색인 시 중복 방지)
-- [ ] `github_code` 컬렉션은 `config.yaml`의 컬렉션별 `bm25_weight`/`dense_weight`
-      override를 읽어 RRF 융합에 반영 — 없으면 `rag.bm25_weight`/`dense_weight`(전역
-      기본값)로 폴백 (`ARCHITECTURE.md` AD-018)
 
-**DoD**: 3개 컬렉션 인덱스 생성 완료, 재색인해도 문서 수가 증가하지 않음. 6개 표본
-저장소 전체가 언어와 무관하게 최소 1개 이상의 청크를 생성함
+**DoD**: 2개 컬렉션 인덱스 생성 완료, 재색인해도 문서 수가 증가하지 않음
 
-**충족**: C5
+**충족**: C5(문서·CR 이력 부분)
 
 **이식 시 수정할 결함** → §7 참조
 
@@ -342,6 +335,8 @@ P0 → P1 → P2 → P3 ─┐
 ### P3. 검색 파이프라인 ★최우선
 
 과제계획서의 기술 활용도 주장을 실제 코드로 만드는 단계. **가장 많은 공수를 배분한다.**
+두드림·Confluence(사전 색인)와 GitHub 코드(사전 색인 없음, AD-019)는 1단계 후보 생성
+방식이 다르지만 **2단계 자체 재순위화(BM25/Dense/RRF/Reranker)는 공유한다.**
 
 **작업**
 
@@ -349,10 +344,21 @@ P0 → P1 → P2 → P3 ─┐
   - 역색인 구축, TF·IDF·문서길이 정규화 (`k1`, `b` 파라미터화)
   - 한국어 토크나이저 고려 (형태소 분석기 미가용 환경 대비 n-gram fallback)
   - 외부 BM25 라이브러리 없이 동작할 것 — 라이브러리 가용 시 결과 일치 검증
-- [ ] **Dense 벡터 검색** — 임베딩 기반 코사인 유사도
+  - **GitHub 코드 경로**: 사전 색인된 코퍼스가 아니라 `GitHubConnector.search_code()`가
+    반환한 라이브 후보(수십 건)에 매 질의마다 즉석으로 적용한다(`config.yaml`
+    `github_live.candidate_pool_size`)
+- [ ] **Dense 벡터 검색** — 임베딩 기반 코사인 유사도. GitHub 코드 경로는 라이브
+      후보에 대한 즉석 임베딩(작은 배치)이며 사전 색인이 아니다
 - [ ] **가중 RRF 융합** (C6)
   - `score = Σ wᵢ / (k + rankᵢ)`, 기본 `BM25 0.3 / Dense 0.7`, `k=60`
-  - 가중치·`k`를 `config.yaml`에서 읽을 것
+  - 가중치·`k`를 `config.yaml`에서 읽을 것 — GitHub 코드 경로는
+    `rag.bm25_weight`/`dense_weight`가 아니라 `github_live.bm25_weight`/
+    `dense_weight`(기본 0.5/0.5)를 사용
+- [ ] **GitHub 코드 검색 파이프라인** (AD-019, C6~C8을 코드 소스에 적용)
+  1. `GitHubConnector.search_repositories()`로 CR 단서 기반 저장소 스코핑(3~10개)
+  2. `search_code()`로 라이브 후보 생성(`github_live.candidate_pool_size`)
+  3. 위 BM25/Dense/RRF/Reranker를 후보 집합에 재적용해 최종 top-K 선정
+  4. `get_file_contents()`로 최종 후보의 전체 내용을 다시 가져와 리포트에 포함
 - [ ] **Reranker 3단 fallback** (C8)
   1. Cross-encoder (`ms-marco-MiniLM` 계열)
   2. 미설치 시 → LLM 기반 Reranker (Provider 경유)
@@ -361,9 +367,12 @@ P0 → P1 → P2 → P3 ─┐
 
 **DoD**
 
-- BM25·Dense·RRF·Reranker 각각 단위테스트 통과
+- BM25·Dense·RRF·Reranker 각각 단위테스트 통과(두드림/Confluence의 사전 색인 경로+
+  GitHub의 라이브 후보 경로 양쪽에서)
 - 동일 질의에 대해 3가지 모드(Dense-only / Hybrid / Hybrid+Rerank)가 각각 다른 순위를 산출하는 것을 확인
 - fallback 3단이 각각 강제 유도되어 동작하는 것을 테스트로 확인
+- GitHub 경로: `search_repositories` → `search_code` → 재순위화 → `get_file_contents`
+  전체 흐름이 하나의 CR 질의에 대해 E2E로 동작함을 확인
 
 **충족**: C6, C7, C8
 

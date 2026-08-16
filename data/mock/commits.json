@@ -1,0 +1,88 @@
+[
+  {
+    "sha": "a1b2c3d",
+    "repos": ["repo-legacy-core"],
+    "message": "CR-2607-001: 자재 재고 조회 API 추가",
+    "author": "kim.dev",
+    "date": "2026-07-03",
+    "files_changed": [
+      "repo-legacy-core/material/MaterialServiceImpl.java",
+      "repo-legacy-core/material/MaterialDaoImpl.java"
+    ]
+  },
+  {
+    "sha": "b2c3d4e",
+    "repos": ["repo-api-gateway"],
+    "message": "CR-2607-006: BOM 트리 재귀 조회에 MATERIAL_MASTER 조인 추가",
+    "author": "lee.dev",
+    "date": "2026-07-08",
+    "files_changed": ["repo-api-gateway/bom/BomTreeController.java"]
+  },
+  {
+    "sha": "c3d4e5f",
+    "repos": ["repo-client-pb"],
+    "message": "CR-2607-010: 설비 점검 이력 조회 화면 추가",
+    "author": "park.dev",
+    "date": "2026-07-12",
+    "files_changed": ["repo-client-pb/equip_monitor.txt"]
+  },
+  {
+    "sha": "d4e5f6a",
+    "repos": ["repo-api-gateway"],
+    "message": "CR-2607-012: 도면-BOM 연계 조회 추가(MATERIAL_MASTER 매개 조인)",
+    "author": "lee.dev",
+    "date": "2026-07-19",
+    "files_changed": ["repo-api-gateway/bom/BomTreeController.java"]
+  },
+  {
+    "sha": "e5f6a7b",
+    "repos": ["repo-api-gateway"],
+    "message": "CR-2608-001: 생산 일정 조회 API 추가",
+    "author": "choi.dev",
+    "date": "2026-08-02",
+    "files_changed": ["repo-api-gateway/production/ProductionScheduleController.java"]
+  },
+  {
+    "sha": "f6a7b8c",
+    "repos": ["repo-api-gateway"],
+    "message": "CR-2608-006: BOM 품목 수정 API 개선",
+    "author": "lee.dev",
+    "date": "2026-08-05",
+    "files_changed": ["repo-api-gateway/bom/BomTreeController.java"]
+  },
+  {
+    "sha": "a7b8c9d",
+    "repos": ["repo-legacy-core"],
+    "message": "CR-2609-001: 자재 마스터 조회 조건 추가",
+    "author": "kim.dev",
+    "date": "2026-08-09",
+    "files_changed": ["repo-legacy-core/material/MaterialServiceImpl.java"]
+  },
+  {
+    "sha": "b8c9d0e",
+    "repos": ["repo-api-gateway"],
+    "message": "CR-2609-006: 생산 일정 공정 마스터 연계",
+    "author": "choi.dev",
+    "date": "2026-08-11",
+    "files_changed": ["repo-api-gateway/production/ProductionScheduleController.java"]
+  },
+  {
+    "sha": "c9d0e1f",
+    "repos": [],
+    "message": "CR-2609-007: 도면 마스터 연계(문서 관리 시스템 — 본 PoC 코드베이스 범위 밖)",
+    "author": "jung.dev",
+    "date": "2026-08-13",
+    "files_changed": []
+  },
+  {
+    "sha": "d0e1f2a",
+    "repos": ["repo-client-pb", "repo-desktop-cpp"],
+    "message": "CR-2609-005: 설비 상태 이력 조회 개선 (설비 감사 로그 반영 추가 발견)",
+    "author": "park.dev",
+    "date": "2026-08-15",
+    "files_changed": [
+      "repo-client-pb/equip_monitor.txt",
+      "repo-desktop-cpp/EquipmentAuditForm.cpp"
+    ]
+  }
+]

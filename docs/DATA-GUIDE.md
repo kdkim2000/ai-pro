@@ -88,97 +88,87 @@ print(f'{len(crs)}건 검증 통과')
 
 ---
 
-## 2. GitHub Enterprise → `codebase/repo-*/`
+## 2. GitHub Enterprise → GitHub MCP 실시간 조회 (사전 색인 없음)
 
-> **2026-08-16 재작성**: 실제 운영 코드베이스는 **Python이 아니다.** X-Platform UI +
-> Spring 1.0 Java + Oracle이 주력이고, SpringBoot·C++ Builder·Entera·PowerBuilder·
-> .NET·classic ASP가 섞인 폴리글랏 저장소가 **Git 사용 시스템만 약 100개**다(Git 미사용
-> 시스템은 PRD `CO-009`로 범위 제외). `docs/DATA-AI-STRATEGY.md` 검토 4·6 참조.
+> **2026-08-16 전면 재작성**: 사용자가 "100개 저장소·2만여 화면을 로컬에 다운로드해
+> RAG를 구성하는 것은 매우 비효율적"이라고 재문제제기했고, 사용자가 제공한 실제 사내
+> 참조 문서("GitHub MCP Tools — AI 활용 가이드")를 확인한 결과 GitHub MCP
+> (`mcp__github__` 접두사, 약 77개 tool)가 `search_code`(GitHub 전체 라이브 코드
+> 검색)와 `get_file_contents`(실시간 파일 조회)를 이미 제공하고 있음을 확인했다.
+> **1차 설계(§2의 이전 버전 — 저장소를 다운로드해 사전 색인)는 틀린 전제였다** —
+> Confluence가 REST가 아니라 MCP 전용이었던 것과 같은 종류의 재검토다
+> (`ARCHITECTURE.md` AD-019, `docs/DATA-AI-STRATEGY.md` 5차 검토).
 
-### 대상 구조
+실제 운영 코드베이스는 **Python이 아니다.** X-Platform UI + Spring 1.0 Java + Oracle이
+주력이고, SpringBoot·C++ Builder·Entera·PowerBuilder·.NET·classic ASP가 섞인 폴리글랏
+저장소가 **Git 사용 시스템만 약 100개**다(Git 미사용 시스템은 PRD `CO-009`로 범위 제외).
+개발인력 약 60명이 하루 수십 건 PR을 발생시키는 규모다.
 
-`data/mock/codebase/<repo-이름>/` — 최상위 디렉터리명이 곧 저장소명이다. 파일 확장자로
-언어를 구분한다(`.java`=Java, `.cs`=C#/.NET, `.cpp`/`.h`=C++Builder, `.asp`=classic ASP,
-`.txt`=PowerBuilder 텍스트 export 등). 파일 경로 자체가 `doc_id`(P2 청킹의 출처 정보)로
-쓰인다.
+### 사전 색인을 하지 않는 이유
 
-### 저장소 표본 추출 절차 (전수화 대신 대표 표본, `ARCHITECTURE.md` AD-016)
+두드림 CR 이력·Confluence 문서와 달리 코드는 변경 속도가 근본적으로 다르다
+(`docs/DATA-AI-STRATEGY.md` 4차 검토). "100개 저장소를 로컬에 내려받아 주기적으로
+재임베딩"하는 방식은 ① 다운로드·색인 구성 비용이 크고 ② 매 배치 주기 사이에 신선도가
+깨진다. GitHub MCP의 `search_code`는 GitHub 자신의 라이브 색인을 그대로 조회하므로,
+이 두 문제를 구조적으로 우회한다 — 우리가 별도로 색인을 만들고 유지할 필요가 없다.
 
-100개 전체를 색인하는 것은 비현실적이다. 대신:
+### 실 연동 절차 (MCP tool 호출 — 사전 다운로드 아님)
 
-1. **언어 스택별로 최소 1개 대표 저장소를 선정**한다 — 목업은 6개(Java 레거시 코어,
-   SpringBoot API, PowerBuilder 클라이언트, C++ Builder 데스크톱, classic ASP, .NET
-   유틸리티)로 각 스택을 대표하게 했다.
-2. **실 색인 확대 우선순위는 CR 발생 빈도 순**으로 정한다 — 과제계획서의 "빈발 유형
-   CR부터 적용" 원칙을 저장소 선정에도 동일하게 적용한다. 즉 어떤 저장소를 다음으로
-   색인할지는 `cr_resolutions.json`(§5)의 `commit_refs`가 가리키는 저장소 빈도로 결정한다.
-3. 각 저장소에서 **분석 대상 경로만 선별**해 내려받는다. `git archive --format=tar HEAD
-   -- <대상 경로>` 또는 GitHub API `GET /repos/{owner}/{repo}/contents/{path}` 재귀 호출.
-4. PowerBuilder(`.pbl`)·C++Builder(`.dfm` 포함)처럼 바이너리/IDE 전용 포맷은 **각 IDE의
-   "Export Source"류 기능으로 텍스트화**한 뒤 가져온다 — Git으로 관리되는 텍스트본이
-   없으면 이 절차가 선행되어야 한다.
-5. 원본 디렉터리 구조(저장소별 최상위 폴더 유지)를 그대로 `data/real/codebase/`에 복사한다.
-6. 파일 내 주석에 포함된 접속 정보·API 키 등 민감정보를 마스킹한다(SR-001).
-7. 인코딩은 UTF-8로 통일한다.
+Confluence(§3)와 마찬가지로 REST+PAT가 아니라 **GitHub MCP tool 호출**이 표준이다.
+매 CR 분석마다 다음 순서로 호출한다 — 사전에 데이터를 옮겨오는 배치 작업이 아니라,
+분석 시점마다 실행되는 **온라인 조회 절차**다.
 
-### 언어별 청킹 가능 여부 (수집 시 함께 기록해 둘 것)
+1. **`search_repositories`(스코핑)** — CR 텍스트에 등장하는 시스템명·Oracle 테이블명
+   (§4 명명규칙 신호)으로 질의해 관련 가능성이 높은 저장소 3~10개로 좁힌다. 100개
+   전체를 매번 조회하지 않는다.
+2. **`search_code`(1단계 — 라이브 후보 생성)** — 좁혀진 저장소를 대상으로 코드
+   검색 구문(예: `"content:MATERIAL_STOCK language:Java"`)을 사용해 상위 20~50건의
+   후보 스니펫을 가져온다(`config.yaml`의 `github_live.candidate_pool_size`).
+3. **자체 재순위화(2단계)** — 이 후보 집합에 자체 구현 BM25 재점수화 + 즉석 Dense
+   임베딩 + 가중 RRF + Cross-encoder Reranker(3단 fallback)를 적용해 최종 top-K를
+   선정한다(C6~C8, `ARCHITECTURE.md` AD-019).
+4. **`get_file_contents`(최종 확인)** — 최종 채택된 파일의 전체 내용을 다시 가져와
+   리포트에 전체 맥락으로 포함한다.
+5. **`list_commits`/`get_commit`(Ground Truth 역추적)** — §5의 "CR↔실제 영향 이력
+   연계"에 직접 사용한다. 로컬 git 클론이 필요 없다.
 
-| 언어 | AST 파서 | 처리 방식 |
-|---|---|---|
-| Java | `javalang`/`tree-sitter-java` (가능) | AST 기반 함수·클래스 단위 (AD-014) |
-| Python(우리 자신의 `src/`) | 표준 `ast` 모듈 | AST 기반 |
-| C#(.NET), C++(Builder) | `tree-sitter-c-sharp`/`tree-sitter-cpp` (가능하나 우선순위 낮음) | 1차는 구조적 fallback |
-| PowerBuilder, Entera, classic ASP | 공개 파서 없음 | 구조적 fallback(함수/프로시저 키워드 정규식 또는 고정 크기) |
+### 언어별 재순위화 시 텍스트 처리 (사전 청킹이 아니라 즉석 처리)
 
-### 실 연동 시 갱신 전략 — 전량 배치 재임베딩은 이 규모에서 성립하지 않는다
+`search_code`가 반환하는 스니펫은 이미 GitHub가 매칭한 파일 단위다 — P2가 사전에
+언어별로 청킹해 두는 대상이 아니다. 2단계 재순위화 시 스니펫이 너무 길면(파일 전체)
+아래 기준으로 즉석에서 함수/클래스 단위로 잘라 BM25/Dense 입력 단위를 만든다.
 
-개발인력 약 60명이 100개 저장소를 운영하며 하루 수십 건 PR이 발생한다(`docs/DATA-AI-STRATEGY.md`
-4차 검토, `ARCHITECTURE.md` AD-018). "주기적으로 전체를 다시 임베딩"하는 방식은 신선도를
-보장할 수 없다 — 배치 주기가 지나면 바로 그 사이에 병합된, CR이 가장 자주 건드릴 활발한
-영역이 가장 낡은 상태로 남는다. 실 연동 시 다음 순서로 갱신한다.
+| 언어 | 처리 방식 |
+|---|---|
+| Java | AST 기반 함수·클래스 단위 (`javalang`, 가능 시) |
+| PowerBuilder, Entera, classic ASP, C#(.NET), C++(Builder) | 구조적 fallback(함수/프로시저 키워드 정규식 또는 고정 크기) |
 
-1. **저장소 스코핑 우선** — CR 텍스트에 등장하는 시스템명·Oracle 테이블명(§4의 명명규칙
-   신호)으로 관련 가능성이 높은 저장소 소수(3~10개)만 먼저 추린다. 100개 전체를 매 CR마다
-   훑지 않는다.
-2. **코드는 BM25(키워드 색인) 갱신을 주력으로** — 웹훅(push/PR merge) 또는 짧은 주기의
-   `git fetch` + diff로 변경 파일만 역색인에 반영한다. Dense 재임베딩보다 훨씬 저렴해
-   상시에 가깝게 유지 가능하다.
-3. **Dense(시맨틱) 임베딩은 저빈도 변경 대상에 한정** — 핵심 인터페이스·안정된 공용
-   모듈 등 큐레이션된 부분집합만 대상으로 하고, 갱신 주기는 코드보다 느리게(일~주 단위)
-   잡는다.
-4. **최종 후보만 라이브 재조회** — 배치 인덱스가 찾은 top-K 후보에 한해서만, 리포트
-   생성 직전 GitHub API로 현재 상태를 재조회해 인덱스 시점과의 diff 유무를 확인한다.
-   diff가 있으면 "인덱스 이후 변경됨" 경고를 결과에 포함한다.
-5. **GitHub Enterprise 자체 코드검색 API가 있다면 4의 재조회 채널로 활용** — 전량
-   위임(자체 인덱스 포기)은 시맨틱 검색을 잃으므로 채택하지 않되, 신선도 확인 용도로는
-   적합하다.
+### Mock 대상 구조 (개발 환경 — GitHub MCP 접속 불가, `CO-005`)
 
-이 전략은 PoC의 Mock 환경(실시간 PR 이벤트 없음, `CO-005`)에서는 구현 대상이 아니라
-**실 연동 시 반영할 아키텍처 원칙**이다. `config/config.yaml`의 `vectordb.collections.
-github_code.bm25_weight/dense_weight`가 이미 이 전략(BM25 비중 상향)을 반영해 둔 값이다.
+`data/mock/codebase/<repo-이름>/` — `GitHubMockConnector`가 이 디렉터리를 스캔해
+`search_code`/`get_file_contents`/`search_repositories` 호출을 흉내낸다. 최상위
+디렉터리명이 곧 저장소명이다. 파일 확장자로 언어를 구분한다(`.java`=Java, `.cs`=C#/
+.NET, `.cpp`/`.h`=C++Builder, `.asp`=classic ASP, `.txt`=PowerBuilder 텍스트 export
+등). 언어 스택별 대표 저장소 6개(Java 레거시 코어·SpringBoot API·PowerBuilder
+클라이언트·C++ Builder 데스크톱·classic ASP·.NET 유틸리티, `ARCHITECTURE.md`
+AD-016)로 표본을 구성했다. `data/mock/commits.json`이 `list_commits`/`get_commit`용
+커밋 이력 픽스처다.
 
 ### 검증
 
 ```bash
 python -c "
 import pathlib
-files = list(pathlib.Path('data/real/codebase').rglob('*'))
+files = list(pathlib.Path('data/mock/codebase').rglob('*'))
 files = [f for f in files if f.is_file()]
-repos = {f.relative_to('data/real/codebase').parts[0] for f in files}
+repos = {f.relative_to('data/mock/codebase').parts[0] for f in files}
 print(f'{len(files)}개 파일, {len(repos)}개 저장소 확인')
 "
 ```
 
-Java 파일만 별도로 AST 파싱 가능 여부를 확인한다(설치된 파서가 있는 경우):
-
-```bash
-python -c "
-import pathlib
-# javalang 등 설치된 파서로 교체
-for p in pathlib.Path('data/real/codebase').rglob('*.java'):
-    print(p, len(p.read_text(encoding='utf-8')), 'bytes')
-"
-```
+`GitHubMockConnector`의 5개 메서드(`search_code`/`get_file_contents`/
+`search_repositories`/`list_commits`/`get_commit`)가 실제 MCP tool 5개와 1:1
+대응하는지는 `tests/test_connectors.py::TestGitHubMockConnector`로 고정되어 있다.
 
 ---
 

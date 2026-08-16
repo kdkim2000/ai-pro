@@ -43,27 +43,57 @@ class DoodreamConnector(ABC):
 
 
 class GitHubConnector(ABC):
-    """GitHub Enterprise — 코드베이스 검색 대상. 실제로는 ~100개 폴리글랏 저장소
-    (Java/Spring·SpringBoot·C++Builder·PowerBuilder·.NET·ASP)이며, Git을 쓰지 않는
-    시스템은 본 과제 범위에서 제외한다(PRD CO-009). (PRD IR-002)
+    """GitHub Enterprise — 실제로는 REST+PAT가 아니라 **GitHub MCP**(`mcp__github__`
+    접두사, 약 77개 tool)로 접근한다(PRD IR-002, 사내 참조 가이드 "GitHub MCP Tools —
+    AI 활용 가이드" 2026-08-16 확인). 사내 GitHub(`code.sdsdev.co.kr`)는
+    `owner="shici"`로 접근한다(참조 가이드 §12.4).
+
+    **ARCHITECTURE.md AD-019**: 100개 저장소·약 2만 화면 규모를 사전 색인(배치
+    임베딩)하지 않는다 — `search_code`가 GitHub 자체의 라이브 전체 검색이므로, 여기서
+    받은 후보 집합에 한해서만 자체 구현 BM25·Dense·RRF·Reranker(C6~C8)를 재적용하는
+    2단계 파이프라인으로 검색을 구성한다. 이 인터페이스의 5개 메서드는 그 파이프라인이
+    실제로 쓰는 MCP tool만 반영한다(전체 77개 중 5개).
+
+    이 계약의 `repo` 파라미터는 편의상 "owner/repo"를 하나의 문자열로 취급한다 — 실
+    연동 시 실제 MCP tool 호출부에서 `owner`/`repo`로 분리한다(Connector가 이 차이를
+    숨기는 지점, 원칙 P5).
     """
 
     @abstractmethod
-    def search_code(self, query: str, top_k: int = 10) -> list[dict[str, Any]]:
-        """키워드로 코드 검색. 각 항목은 {file_path, content, repo} 형태."""
+    def search_code(self, query: str, per_page: int = 30) -> list[dict[str, Any]]:
+        """GitHub 전체 코드 검색. `mcp__github__search_code`에 대응. GitHub 검색
+        구문을 지원한다(예: `"content:MATERIAL_STOCK language:Java"`). 각 항목은
+        {file_path, content, repo, sha} 형태 — 사전 색인이 아니라 매 호출이 라이브
+        조회다. 이 결과는 최종 응답이 아니라 자체 재순위화 파이프라인의 1단계
+        후보(recall)로만 쓰인다."""
 
     @abstractmethod
-    def list_files(self, path_prefix: str = "") -> list[str]:
-        """전체 색인 대상 파일 목록 (P2 초기 인덱싱용)."""
+    def get_file_contents(
+        self, repo: str, path: str | None = None, ref: str | None = None
+    ) -> str | list[dict[str, Any]]:
+        """파일 또는 디렉터리 내용 조회. `mcp__github__get_file_contents`에 대응.
+        `path`가 파일이면 내용 문자열, 디렉터리(또는 생략 시 저장소 루트)면 항목
+        목록을 반환한다. 최종 리포트에 포함될 파일의 전체 맥락을 가져오는 용도로
+        쓰인다."""
 
     @abstractmethod
-    def read_file(self, file_path: str) -> str:
-        """파일 전체 내용 조회."""
+    def search_repositories(self, query: str) -> list[str]:
+        """저장소 검색. `mcp__github__search_repositories`에 대응. CR 단서로 관련
+        저장소를 3~10개로 좁히는 스코핑 1단계에 쓰인다(AD-018 스코핑 우선) —
+        100개 전체를 매 CR마다 훑지 않기 위한 진입점."""
 
     @abstractmethod
-    def list_repos(self) -> list[str]:
-        """색인된 저장소 목록. 실제 ~100개 중 대표 표본만 색인한다
-        (docs/ARCHITECTURE.md AD-016 저장소 표본 추출 전략)."""
+    def list_commits(
+        self, repo: str, author: str | None = None, per_page: int = 30
+    ) -> list[dict[str, Any]]:
+        """커밋 이력 조회. `mcp__github__list_commits`에 대응. 두드림이 관리하지
+        않는 "CR이 실제로 무엇에 영향을 미쳤는가"(Ground Truth)를 커밋 이력에서
+        역추적하는 데 쓰인다(docs/DATA-GUIDE.md §5)."""
+
+    @abstractmethod
+    def get_commit(self, repo: str, sha: str) -> dict[str, Any] | None:
+        """특정 커밋 상세(변경 파일 목록 포함) 조회. `mcp__github__get_commit`에
+        대응. 없으면 None."""
 
 
 class ConfluenceConnector(ABC):
